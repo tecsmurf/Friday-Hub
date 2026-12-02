@@ -29,7 +29,7 @@ KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "rese
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
          "remind_on_start", "list_reminders", "cancel_reminder", "next_event", "reschedule", "list_add", "list_show",
-         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense")
+         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -280,6 +280,10 @@ def _more_commands(raw: str, now: datetime | None) -> Intent | None:
     for pattern, answer in _SMALLTALK:
         if pattern.match(raw):
             return Intent("smalltalk", title=answer)
+    if re.match(r"^(?:what did i (?:do|get done|finish|accomplish)(?: today)?|how was my day|(?:give me (?:a |my )?)?"
+                r"(?:recap|summary|review) (?:of )?(?:my |the )?day|recap(?: my day)?|end of (?:the )?day (?:summary|"
+                r"recap|review)|(?:my )?day in review)$", raw, re.I):
+        return Intent("recap")
     if re.match(r"^start my day$|^good morning friday$", raw, re.I):
         return Intent("briefing")
     if re.match(r"^(?:show|list|read|what are)(?: me)? (?:all )?(?:my )?(?:upcoming |pending )?reminders$|"

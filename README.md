@@ -74,6 +74,7 @@ After that Friday runs in the background every time you log in. Just say **"Frid
 | "Friday, Mom's birthday is on 5 March" / "remind me every month on the 1st to pay rent" | yearly birthday and anniversary reminders (the evening before and on the day), monthly repeats |
 | "Friday, I spent 450 on groceries" / "how much did I spend on food this month?" | a private expense diary with automatic categories (`assistant.currency`) |
 | (laptop battery drops to 20%) "Battery is at 20%. Please plug in your charger." | spoken low-battery and fully-charged alerts while `friday start` runs (`assistant.battery_alerts`) |
+| "Friday, what did I get done today?" / "recap my day" | evening recap: finished tasks, appointments, spending, what's still open and tomorrow's first event |
 | "Friday, what's on my screen?" / "explain this error" | a local vision model looks at a screenshot (`ollama pull qwen2.5vl:3b`; nothing leaves your PC) |
 | "Friday, book two train tickets from Delhi to Mumbai on Friday" | searches IRCTC in a browser window, fills your details, stops at payment so you pay yourself |
 | "Friday, book 2 tickets for Dune tonight" / "a flight from Bangalore to Goa next Monday" | same for movies, events, flights and buses (sites set in `web.tickets`) |

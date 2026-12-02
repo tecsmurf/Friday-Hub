@@ -834,6 +834,10 @@ def run_intent(intent, text: str) -> None:
         do_occasion(intent)
     elif intent.kind == "expense":
         do_expense(intent)
+    elif intent.kind == "recap":
+        from friday.assistant.recap import day_recap
+
+        console.print(Text(f"  {day_recap(_assistant().store)}"))
     elif intent.kind == "remind_on_start":
         from friday.assistant import extras
 
