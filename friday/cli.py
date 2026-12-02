@@ -246,6 +246,10 @@ from friday.jarvis import register as _register_jarvis  # noqa: E402
 
 _register_jarvis(app)
 
+from friday.calls.cli import register as _register_calls  # noqa: E402
+
+_register_calls(app)
+
 
 def main():
     app()

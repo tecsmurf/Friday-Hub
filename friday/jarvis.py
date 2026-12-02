@@ -137,6 +137,17 @@ def start_scheduler(tick_seconds: int = 30, desktop: bool = True) -> threading.T
     return thread
 
 
+def _watch_calls(announce) -> None:
+    """Announce or answer Phone Link calls when calls.mode is set (Windows)."""
+    try:
+        from friday.calls import handler
+
+        if handler.start_watching(announce):
+            console.print(Text(f"  Watching for phone calls ({handler.mode()} mode).", style="green"))
+    except Exception:
+        log.exception("Couldn't start watching for calls")
+
+
 def voice_ready() -> str | None:
     """Why hands-free voice can't run here, or None when it can."""
     missing = [m for m in ("faster_whisper", "sounddevice", "numpy") if not importlib.util.find_spec(m)]
@@ -168,6 +179,7 @@ def run_jarvis(voice: bool = True, speak: bool = True, tick_seconds: int = 30, p
         def ready():
             if speak:  # reminders and briefings are read aloud too, through the same muted speaker
                 notify.set_announcer(lambda title, body: conversation.reply(notify.spoken_text(title, body)))
+            _watch_calls(conversation.reply)
             hour = datetime.now().hour
             part = "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
             conversation.reply(f"Good {part}. Friday is online.")
@@ -183,6 +195,7 @@ def run_jarvis(voice: bool = True, speak: bool = True, tick_seconds: int = 30, p
             notify.set_announcer(None)
 
     log.warning("Hands-free voice is off: %s", reason)
+    _watch_calls(speaker.say if speak and speaker is not None else (lambda text: log.info("%s", text)))
     show_info(f"Hands-free voice is off: {reason}. Reminders and automations still run.")
     if speak and speaker is not None and speaker.name != "none":
         notify.set_announcer(lambda title, body: speaker.say(notify.spoken_text(title, body)))

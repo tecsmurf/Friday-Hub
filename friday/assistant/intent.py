@@ -25,7 +25,7 @@ from friday.assistant.timeparse import (
 log = logging.getLogger(__name__)
 
 KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
-         "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system")
+         "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system", "call")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -210,6 +210,13 @@ _SYSTEM_RES = [
     (re.compile(r"^(?:mute|mute (?:the )?(?:sound|volume|audio|computer))$", re.I), "volume_mute"),
     (re.compile(r"^(?:unmute|unmute (?:the )?(?:sound|volume|audio|computer))$", re.I), "volume_unmute"),
 ]
+_CALL_RES = [
+    (re.compile(r"^(?:answer|pick up|accept|take)\s+(?:the\s+|it|that\s+)?(?:call|phone)?$|^answer it$|^pick (?:it )?up$",
+                re.I), "answer"),
+    (re.compile(r"^(?:decline|reject|ignore|cut)\s+(?:the\s+|it|that\s+)?(?:call|phone)?$|^decline it$", re.I), "decline"),
+    (re.compile(r"^(?:take|get)\s+(?:a\s+)?message$|^(?:let it go to|send (?:it|them) to)\s+(?:voicemail|the receptionist)$"
+                r"|^(?:you )?(?:answer|take) it for me$", re.I), "message"),
+]
 _OPEN_APP_RE = re.compile(r"^(?:open|launch|start|run|bring up|show me)\s+(?:up\s+)?(?:the\s+|my\s+)?(.+?)"
                           r"(?:\s+(?:app|application|program|for me|please))?$", re.I)
 _NOT_APPS_RE = re.compile(r"\b(routine|automation|timer|meeting|call|research|search|todos?|reminders?|agenda|"
@@ -222,6 +229,9 @@ _PROJECT_SUFFIX_RE = re.compile(r"^(.+?)\s+(?:in|on|for)\s+(?:my\s+|the\s+)?(.+?
 
 def _computer_command(raw: str, now: datetime | None) -> Intent | None:
     """Tickets, opening apps/folders/sites, system controls, coding in a named project."""
+    for pattern, action in _CALL_RES:
+        if pattern.match(raw):
+            return Intent("call", action=action)
     for pattern, action in _SYSTEM_RES:
         if pattern.match(raw):
             return Intent("system", action=action)

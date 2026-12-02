@@ -300,6 +300,15 @@ def do_project_task(task: str, project: str):
         os.chdir(previous)
 
 
+def do_call(action: str):
+    from friday.calls import handler, phonelink
+
+    try:
+        console.print(Text(f"  {handler.act(action)}"))
+    except phonelink.CallsUnavailable as exc:
+        _fail(str(exc))
+
+
 # ── Tickets ────────────────────────────────────────────────────────────
 
 
@@ -386,6 +395,8 @@ def run_intent(intent, text: str) -> None:
         do_chat(text)
     elif intent.kind == "ticket":
         do_ticket(intent, text)
+    elif intent.kind == "call":
+        do_call(intent.action or "answer")
     elif intent.kind == "open_app":
         do_open_app(intent.title)
     elif intent.kind == "system":

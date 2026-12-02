@@ -140,6 +140,18 @@ profile:
   seat_preference: ""            # flights/buses, e.g. window
   travellers: []                 # others you book for: [{name: ..., age: ..., gender: ...}]
 
+# Phone calls through Phone Link on Windows (`friday calls setup` explains the audio routing).
+calls:
+  mode: "off"                    # off | announce (say who's calling) | receptionist (AI takes a message)
+  owner_name: ""                 # how the receptionist names you; default: profile.name
+  greeting: ""                   # "" = "Hi, this is Friday, <you>'s assistant..."
+  ring_seconds: 8                # receptionist mode: let it ring this long first
+  audio:
+    from_caller: ""              # device Friday hears the caller on (virtual cable A output)
+    to_caller: ""                # device Friday speaks into (virtual cable B input)
+  accept_labels: [Accept, Answer]
+  decline_labels: [Decline, Reject]
+
 # Your computer: "Friday, open spotify", "open my downloads", "in my website project, fix the header"
 desktop:
   apps: {}                       # spoken name -> program/shortcut/URI, e.g. {"music": "spotify:"}
