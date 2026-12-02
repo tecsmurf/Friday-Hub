@@ -123,6 +123,12 @@ def _extract_location(text: str) -> tuple[str | None, str]:
 
 def parse_web(raw: str) -> Intent | None:
     """Browser and research requests ("research ...", "open site.com and ...")."""
+    m = re.match(r"^(?:read|summari[sz]e|read out|tell me what(?:'s| is) on)(?: me)?(?: (?:the )?(?:article|page|story|post|"
+                 r"news) (?:on|at|from))?\s+((?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?)(?: (?:aloud|out loud|for me))?$",
+                 raw, re.I)
+    if m:
+        return Intent("web_task", title="Read the main article or content on this page and sum it up in four or five "
+                      "short spoken sentences. Don't click links or change anything.", extra={"url": m.group(1)})
     m = _ROUTINE_RE.match(raw)
     if m:
         return Intent("routine", title=(m.group(1) or m.group(2)).lower())
@@ -501,7 +507,9 @@ _STATUS_RE = re.compile(r"^(?:how(?:'s| is) (?:my |the )?(?:battery|computer|pc|
                         re.I)
 _SCREEN_RE = re.compile(r"^(?:what(?:'s| is) on (?:my|the) screen|(?:read|describe|summari[sz]e|explain) (?:my|the|this) "
                         r"screen|look at (?:my|the) screen(?: and)?|what does (?:this|the) (?:error|message|window|popup) "
-                        r"say|(?:read|explain) (?:this|the) (?:error|message|window|popup))(.*)$", re.I)
+                        r"say|(?:read|explain) (?:this|the) (?:error|message|window|popup)|(?:summari[sz]e|read|explain)(?: me)? (?:this|the|my) "
+                        r"(?:page|article|document|doc|email|mail|web ?page|pdf|chart|graph|code)(?: on (?:my |the )?screen)?)(.*)$",
+                        re.I)
 
 
 def _computer_command(raw: str, now: datetime | None) -> Intent | None:

@@ -57,3 +57,15 @@ def test_model_guesses_that_need_rule_details_fall_back(monkeypatch, guess, text
 
     monkeypatch.setattr(router, "chat", fake_chat)
     assert asyncio.run(intent_mod.parse_with_llm(text, now=NOW)).kind == expected
+
+
+@pytest.mark.parametrize("text, kind, url", [
+    ("read me the article on example.com", "web_task", "example.com"),
+    ("read example.com/news aloud", "web_task", "example.com/news"),
+    ("summarize bbc.com", "web_task", "bbc.com"),
+    ("summarize this page", "screen", None),
+    ("read me this email", "screen", None),
+])
+def test_reading_pages(text, kind, url):
+    intent = parse_rules(text, now=NOW)
+    assert intent.kind == kind and intent.extra.get("url") == url

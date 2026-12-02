@@ -79,7 +79,8 @@ After that Friday runs in the background every time you log in. Just say **"Frid
 | "Friday, repeat that" / "take a screenshot" / "read my clipboard" / "empty the recycle bin" | repeats its last answer, saves a screenshot in Pictures\Screenshots, reads what you copied, empties the bin after your yes |
 | "Friday, brightness to 40" / "turn on dark mode" / "show desktop" / "start a stopwatch" | more PC controls (brightness works on laptop screens) |
 | "Friday, log my workout" / "I meditated" / "what's my workout streak?" | habit streaks, kept on your PC |
-| "Friday, what's on my screen?" / "explain this error" | a local vision model looks at a screenshot (`ollama pull qwen2.5vl:3b`; nothing leaves your PC) |
+| "Friday, read me the article on bbc.com" | opens the page in Friday's browser and reads you a short summary |
+| "Friday, what's on my screen?" / "explain this error" / "summarize this page" | a local vision model looks at a screenshot (`ollama pull qwen2.5vl:3b`; nothing leaves your PC) |
 | "Friday, book two train tickets from Delhi to Mumbai on Friday" | searches IRCTC in a browser window, fills your details, stops at payment so you pay yourself |
 | "Friday, book 2 tickets for Dune tonight" / "a flight from Bangalore to Goa next Monday" | same for movies, events, flights and buses (sites set in `web.tickets`) |
 | "Friday, open Spotify" / "open my downloads" / "lock my computer" / "volume up" | controls your PC |
