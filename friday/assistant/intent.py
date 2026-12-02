@@ -26,7 +26,8 @@ log = logging.getLogger(__name__)
 
 KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
          "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system", "call",
-         "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard")
+         "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
+         "shortcut", "shortcut_add", "shortcut_delete", "plan_day")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -249,6 +250,17 @@ def _everyday_command(raw: str, now: datetime | None) -> Intent | None:
 
 def _assistant_command(raw: str, now: datetime | None) -> Intent | None:
     """Time, briefing, cancel, done and free-time requests."""
+    from friday.assistant import shortcuts
+
+    created = shortcuts.parse_create(raw)
+    if created:
+        return Intent("shortcut_add", title=created[0], extra={"steps": created[1]})
+    gone = shortcuts.parse_delete(raw)
+    if gone:
+        return Intent("shortcut_delete", title=gone)
+    if re.match(r"^(?:help me\s+)?plan (?:my|the) day(?: for me)?$|^what should i (?:do|work on) today$|"
+                r"^plan (?:my|the) (?:day|morning|afternoon) for me$", raw, re.I):
+        return Intent("plan_day")
     from friday.assistant.messaging import parse_clipboard, parse_message
 
     clip = parse_clipboard(raw)
@@ -352,11 +364,18 @@ def parse_rules(text: str, now: datetime | None = None) -> Intent | None:
     raw = " ".join(text.split())
     lowered = raw.lower()
 
+    from friday.assistant import shortcuts
+
+    steps = shortcuts.lookup(raw)
+    if steps:
+        return Intent("shortcut", title=shortcuts.norm(raw), extra={"steps": steps})
+
     command = _assistant_command(raw, now)
     if command:
         return command
 
-    if re.match(r"^(what'?s|what is|show( me)?|list)\b.*\b(agenda|schedule|calendar|day|plan)\b", lowered) or \
+    if re.match(r"^(what'?s|what is|show( me)?|list|read( me)?|tell me|give me)\b.*\b(agenda|schedule|calendar|day|plan)\b",
+                lowered) or \
             re.match(r"^(agenda|my day|brief(ing)?|daily brief(ing)?)\b", lowered):
         day, _ = extract_datetime(raw, now=now)
         return Intent("agenda", when=day)

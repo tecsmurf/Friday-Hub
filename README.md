@@ -58,6 +58,8 @@ After that Friday runs in the background every time you log in. Just say **"Frid
 | "Friday, send a WhatsApp to Mom saying I'll be late" / "email Priya saying thanks" | WhatsApp Web or Gmail in a browser window; reads the message back and sends only on your yes |
 | "Friday, check my email" / "any new WhatsApp messages?" | reads and sums up what's unread, changing nothing |
 | "Friday, summarize my clipboard" / "translate my clipboard to Hindi" / "fix the text in my clipboard" | works on what you copied (and copies the result back) |
+| "Friday, when I say good night, read tomorrow's agenda, set an alarm for 7am and lock my computer" | creates your own shortcut; then "Friday, good night" does all of it (`friday shortcut list`) |
+| "Friday, plan my day" | suggests what to do when, fitting todos around appointments |
 | "Friday, book two train tickets from Delhi to Mumbai on Friday" | searches IRCTC in a browser window, fills your details, stops at payment so you pay yourself |
 | "Friday, book 2 tickets for Dune tonight" / "a flight from Bangalore to Goa next Monday" | same for movies, events, flights and buses (sites set in `web.tickets`) |
 | "Friday, open Spotify" / "open my downloads" / "lock my computer" / "volume up" | controls your PC |

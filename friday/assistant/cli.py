@@ -371,6 +371,71 @@ def _cfg_assistant() -> dict:
     return config.get("assistant", {}) or {}
 
 
+_shortcut_depth = 0
+
+
+def do_shortcut(name: str, steps: list[str]):
+    """Run each step of a shortcut as its own request; a failed step doesn't stop the rest."""
+    global _shortcut_depth
+    from friday.assistant.intent import understand
+
+    if _shortcut_depth >= 3:
+        _fail(f"The shortcut {name} calls itself; I stopped.")
+    _shortcut_depth += 1
+    try:
+        for step in steps:
+            console.print(Text(f"  → {step}", style="dim"))
+            try:
+                run_intent(asyncio.run(understand(step, use_llm=True)), step)
+            except (typer.Exit, SystemExit, typer.Abort):
+                pass  # the step printed why
+    finally:
+        _shortcut_depth -= 1
+
+
+_PLAN_PROMPT = """You are Friday, a personal assistant. Plan the user's day from the facts below.
+Give at most five short spoken sentences: what to do when, fitting open todos into free time between
+appointments, most important first, and one sensible break. No markdown or lists. Facts:
+
+{facts}
+"""
+
+
+def do_plan_day():
+    assistant = _assistant()
+    facts = assistant.briefing()
+    if _cfg_assistant().get("location"):
+        from friday.assistant import extras
+
+        try:
+            facts += "\nWeather: " + extras.weather(None)
+        except Exception:
+            pass
+    from friday.models import router as model_router
+
+    try:
+        with console.status("[bright_blue]Planning your day...[/]"):
+            response = asyncio.run(model_router.chat(
+                messages=[{"role": "user", "content": _PLAN_PROMPT.format(facts=facts)}], role="fast",
+                max_tokens=400))
+        import re
+
+        plan = re.sub(r"<think>.*?</think>", "", response["content"] or "", flags=re.S).strip()
+        if not plan:
+            raise ValueError("empty plan")
+        console.print(Text(f"  {plan}"))
+    except Exception:
+        todos = assistant.store.list_todos()[:3]
+        slot = assistant.find_free_slot(60)
+        text = "Here's your day."
+        if slot:
+            text += f" Your next free hour is {format_when(slot)}."
+        if todos:
+            text += " Good things to fit in: " + ", ".join(t.title for t in todos) + "."
+        console.print(Text(f"  {text}"))
+        show_agenda()
+
+
 def do_message(intent, text: str):
     """WhatsApp / email through the browser. Sending needs your yes for this exact message."""
     import re
@@ -521,6 +586,21 @@ def run_intent(intent, text: str) -> None:
         do_ticket(intent, text)
     elif intent.kind in ("weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play"):
         do_everyday(intent)
+    elif intent.kind == "shortcut":
+        do_shortcut(intent.title, intent.extra.get("steps") or [])
+    elif intent.kind == "shortcut_add":
+        from friday.assistant import shortcuts
+
+        shortcuts.save(intent.title, intent.extra["steps"])
+        _ok(f"Shortcut saved. When you say “{intent.title}”, I'll: " + "; ".join(intent.extra["steps"]) + ".")
+    elif intent.kind == "shortcut_delete":
+        from friday.assistant import shortcuts
+
+        if not shortcuts.delete(intent.title):
+            _fail(f"I don't have a shortcut called {intent.title}.")
+        _ok(f"Deleted the shortcut {intent.title}.")
+    elif intent.kind == "plan_day":
+        do_plan_day()
     elif intent.kind == "message":
         do_message(intent, text)
     elif intent.kind == "clipboard":

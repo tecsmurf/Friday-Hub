@@ -250,6 +250,10 @@ from friday.calls.cli import register as _register_calls  # noqa: E402
 
 _register_calls(app)
 
+from friday.assistant.shortcuts import register as _register_shortcuts  # noqa: E402
+
+_register_shortcuts(app)
+
 
 def main():
     app()
