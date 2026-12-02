@@ -179,7 +179,7 @@ def web_search(
 
 
 def do_task(goal: str, url: Optional[str] = None, show: bool = False, save: Optional[str] = None,
-            max_steps: int = 15, yes: bool = False):
+            max_steps: int = 15, yes: bool = False, confirm=None):
     from friday.web.agent import run_agent
     from friday.web.browser import Browser
 
@@ -192,7 +192,7 @@ def do_task(goal: str, url: Optional[str] = None, show: bool = False, save: Opti
             _fail(str(exc), code=2)
 
     async def _task():
-        async with Browser(headless=not show, profile=True, confirm=_confirm(yes)) as b:
+        async with Browser(headless=not show, profile=True, confirm=confirm or _confirm(yes)) as b:
             return await run_agent(goal, b, start_url=url, max_steps=max_steps, say=_say)
 
     result = _run_browser(_task())

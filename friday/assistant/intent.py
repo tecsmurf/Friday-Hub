@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 
 KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
          "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system", "call",
-         "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play")
+         "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -249,6 +249,14 @@ def _everyday_command(raw: str, now: datetime | None) -> Intent | None:
 
 def _assistant_command(raw: str, now: datetime | None) -> Intent | None:
     """Time, briefing, cancel, done and free-time requests."""
+    from friday.assistant.messaging import parse_clipboard, parse_message
+
+    clip = parse_clipboard(raw)
+    if clip:
+        return Intent("clipboard", action=clip[0], title=clip[1])
+    message = parse_message(raw)
+    if message:
+        return Intent("message", title=message.to, extra={"message": message})
     everyday = _everyday_command(raw, now)
     if everyday:
         return everyday
@@ -480,7 +488,8 @@ free = find free time in the calendar; ticket = book travel or entertainment tic
 flight, bus, movie, concert, event); open_app = open an app, folder, file or website on this
 computer (title = its name); weather (title = place); news (title = topic or empty); note_add =
 remember a fact (title = the fact); note_find = recall a remembered fact (title = what about);
-timer; alarm; play = play music/video (title = what); chat = a question or conversation Friday can answer
+timer; alarm; play = play music/video (title = what); message = send or check WhatsApp or email
+(title = recipient); chat = a question or conversation Friday can answer
 from general knowledge (facts, explanations, advice, jokes, maths); agent_task = coding or
 work on files and folders for an AI coding agent.
 

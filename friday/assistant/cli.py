@@ -371,6 +371,59 @@ def _cfg_assistant() -> dict:
     return config.get("assistant", {}) or {}
 
 
+def do_message(intent, text: str):
+    """WhatsApp / email through the browser. Sending needs your yes for this exact message."""
+    import re
+    from urllib.parse import urlparse
+
+    from friday.assistant.messaging import build_goal, parse_message
+    from friday.web import cli as web
+    from friday.web.safety import ask_user
+
+    request = intent.extra.get("message") or parse_message(text)
+    if request is None:
+        _fail("Who should I message, and what should it say?", code=2)
+    goal, url = build_goal(request)
+    confirm = ask_user
+    if not request.check:
+        app = "email" if request.app == "email" else "WhatsApp"
+        if not ask_user(f"send {request.to} this {app}: “{request.body}”"):
+            show_info("Okay, I won't send it.")
+            return
+        host = urlparse(url).netloc
+
+        def confirm(question: str) -> bool:  # the send you just approved; anything else is asked again
+            if host in question and re.search(r"click “(?:Send|Enter)|submit the form", question):
+                return True
+            return ask_user(question)
+
+    web.do_task(goal, url=url, show=not request.check, confirm=confirm)
+
+
+def do_clipboard(verb: str, lang: str = ""):
+    from friday.assistant.messaging import ClipboardError, clipboard_prompt, read_clipboard, write_clipboard
+
+    try:
+        text = read_clipboard()
+    except ClipboardError as exc:
+        _fail(str(exc))
+    from friday.models import router as model_router
+
+    try:
+        with console.status("[bright_blue]Working on your clipboard...[/]"):
+            response = asyncio.run(model_router.chat(
+                messages=[{"role": "user", "content": clipboard_prompt(verb, lang, text)}], role="fast",
+                max_tokens=800))
+    except Exception as exc:
+        _fail(f"I need the AI model for that ({exc}).")
+    import re
+
+    result = re.sub(r"<think>.*?</think>", "", response["content"] or "", flags=re.S).strip()
+    console.print(Text(f"  {result}"))
+    if verb != "explain" and verb != "summarize" and write_clipboard(result):
+        show_info("Copied the result to your clipboard.")
+
+
 def do_call(action: str):
     from friday.calls import handler, phonelink
 
@@ -468,6 +521,10 @@ def run_intent(intent, text: str) -> None:
         do_ticket(intent, text)
     elif intent.kind in ("weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play"):
         do_everyday(intent)
+    elif intent.kind == "message":
+        do_message(intent, text)
+    elif intent.kind == "clipboard":
+        do_clipboard(intent.action or "summarize", intent.title)
     elif intent.kind == "call":
         do_call(intent.action or "answer")
     elif intent.kind == "open_app":

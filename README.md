@@ -55,6 +55,9 @@ After that Friday runs in the background every time you log in. Just say **"Frid
 | "Friday, remember that my locker code is 4512" / "where did I park my car?" | notes it remembers for you |
 | "Friday, set a 10 minute timer" / "wake me up at 7" | timers and alarms, spoken and popped up |
 | "Friday, play lofi music" / "pause" / "next song" | YouTube or Spotify, and the media keys |
+| "Friday, send a WhatsApp to Mom saying I'll be late" / "email Priya saying thanks" | WhatsApp Web or Gmail in a browser window; reads the message back and sends only on your yes |
+| "Friday, check my email" / "any new WhatsApp messages?" | reads and sums up what's unread, changing nothing |
+| "Friday, summarize my clipboard" / "translate my clipboard to Hindi" / "fix the text in my clipboard" | works on what you copied (and copies the result back) |
 | "Friday, book two train tickets from Delhi to Mumbai on Friday" | searches IRCTC in a browser window, fills your details, stops at payment so you pay yourself |
 | "Friday, book 2 tickets for Dune tonight" / "a flight from Bangalore to Goa next Monday" | same for movies, events, flights and buses (sites set in `web.tickets`) |
 | "Friday, open Spotify" / "open my downloads" / "lock my computer" / "volume up" | controls your PC |
