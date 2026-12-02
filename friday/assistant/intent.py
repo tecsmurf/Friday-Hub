@@ -25,7 +25,7 @@ from friday.assistant.timeparse import (
 log = logging.getLogger(__name__)
 
 KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
-         "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat")
+         "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -201,6 +201,49 @@ def _assistant_command(raw: str, now: datetime | None) -> Intent | None:
     return None
 
 
+_SYSTEM_RES = [
+    (re.compile(r"^lock\s+(?:my\s+|the\s+)?(?:computer|pc|laptop|screen|desktop)$|^lock it$", re.I), "lock"),
+    (re.compile(r"^(?:turn\s+(?:the\s+)?volume\s+up|volume\s+up|(?:make it\s+)?louder|increase (?:the )?volume|"
+                r"turn it up)$", re.I), "volume_up"),
+    (re.compile(r"^(?:turn\s+(?:the\s+)?volume\s+down|volume\s+down|(?:make it\s+)?quieter|"
+                r"(?:decrease|lower) (?:the )?volume|turn it down)$", re.I), "volume_down"),
+    (re.compile(r"^(?:mute|mute (?:the )?(?:sound|volume|audio|computer))$", re.I), "volume_mute"),
+    (re.compile(r"^(?:unmute|unmute (?:the )?(?:sound|volume|audio|computer))$", re.I), "volume_unmute"),
+]
+_OPEN_APP_RE = re.compile(r"^(?:open|launch|start|run|bring up|show me)\s+(?:up\s+)?(?:the\s+|my\s+)?(.+?)"
+                          r"(?:\s+(?:app|application|program|for me|please))?$", re.I)
+_NOT_APPS_RE = re.compile(r"\b(routine|automation|timer|meeting|call|research|search|todos?|reminders?|agenda|"
+                          r"calendar for|tests?|bug|server|build)\b|^(?:a|an)\s", re.I)
+_PROJECT_PREFIX_RE = re.compile(r"^(?:in|on|for)\s+(?:my\s+|the\s+)?(.+?)\s+(?:project|repo|repository|codebase)"
+                                r"[,:]?\s+(.+)$", re.I)
+_PROJECT_SUFFIX_RE = re.compile(r"^(.+?)\s+(?:in|on|for)\s+(?:my\s+|the\s+)?(.+?)\s+(?:project|repo|repository|codebase)$",
+                                re.I)
+
+
+def _computer_command(raw: str, now: datetime | None) -> Intent | None:
+    """Tickets, opening apps/folders/sites, system controls, coding in a named project."""
+    for pattern, action in _SYSTEM_RES:
+        if pattern.match(raw):
+            return Intent("system", action=action)
+    from friday.web.tickets import parse_ticket
+
+    ticket = parse_ticket(raw, now=now)
+    if ticket:
+        return Intent("ticket", title=ticket.describe(), when=ticket.when, extra={"ticket": ticket})
+    m = _PROJECT_PREFIX_RE.match(raw)
+    if m:
+        return Intent("agent_task", title=m.group(2).strip(), extra={"project": m.group(1).strip()})
+    m = _PROJECT_SUFFIX_RE.match(raw)
+    if m and _CODE_WORDS_RE.search(m.group(1)) or m and re.match(r"^(?:fix|add|write|refactor|update|build|"
+                                                                 r"implement|create|review|test|debug|run)\b",
+                                                                 m.group(1), re.I):
+        return Intent("agent_task", title=m.group(1).strip(), extra={"project": m.group(2).strip()})
+    m = _OPEN_APP_RE.match(raw)
+    if m and not re.search(_URL, m.group(1)) and not _NOT_APPS_RE.search(m.group(1)) and len(m.group(1)) <= 40:
+        return Intent("open_app", title=m.group(1).strip())
+    return None
+
+
 def looks_like_question(text: str) -> bool:
     """A general question or chat request (answered by the LLM, not a coding agent)."""
     return bool(_QUESTION_RE.match(text.strip())) and not _CODE_WORDS_RE.search(text)
@@ -257,9 +300,15 @@ def parse_rules(text: str, now: datetime | None = None) -> Intent | None:
             if rest:
                 return Intent("automate", repeat=schedule, action="agent_task", title=rest)
 
+    computer = _computer_command(raw, now)
+    if computer and computer.kind in ("system", "ticket"):
+        return computer
+
     web = parse_web(raw)
     if web:
         return web
+    if computer:
+        return computer
 
     if _TODO_START_RE.match(raw):
         todo = _parse_todo(raw, now)
@@ -321,7 +370,7 @@ def _parse_todo(raw: str, now: datetime | None) -> Intent | None:
 
 _LLM_PROMPT = """You classify a user's request to a personal assistant called Friday.
 Respond with ONLY a JSON object:
-{{"kind": "<todo|remind|schedule|agenda|automate|list_todos|research|web_search|web_open|web_task|briefing|cancel|done|free|chat|agent_task>",
+{{"kind": "<todo|remind|schedule|agenda|automate|list_todos|research|web_search|web_open|web_task|ticket|open_app|briefing|cancel|done|free|chat|agent_task>",
   "title": "<short title/what, no date words>",
   "when": "<the date/time words exactly as the user wrote them, or empty>",
   "duration": "<duration words like '45 minutes', or empty>",
@@ -337,7 +386,9 @@ write a cited report; web_search = list search results; web_open = open/read a w
 web_task = do something on a website (check a price, find information by clicking around,
 fill in a form); briefing = summary of the user's day; cancel = cancel one of the user's
 appointments (title = which one); done = mark a to-do as finished (title = which one);
-free = find free time in the calendar; chat = a question or conversation Friday can answer
+free = find free time in the calendar; ticket = book travel or entertainment tickets (train,
+flight, bus, movie, concert, event); open_app = open an app, folder, file or website on this
+computer (title = its name); chat = a question or conversation Friday can answer
 from general knowledge (facts, explanations, advice, jokes, maths); agent_task = coding or
 work on files and folders for an AI coding agent.
 

@@ -22,7 +22,9 @@ _SENSITIVE_RE = re.compile(
     re.I,
 )
 _SEARCHY_RE = re.compile(r"\b(search|find|go|filter|look ?up|next|previous|more|load more|show more)\b", re.I)
-_PAYMENT_FIELD_RE = re.compile(r"(cc-|\bcard|cvv|cvc|iban|account.?number|routing|ssn|social.?security)", re.I)
+_PAYMENT_FIELD_RE = re.compile(r"(cc-|\bcard|cvv|cvc|iban|account.?number|routing|ssn|social.?security|"
+                               r"\bupi\b|\bvpa\b|\botp\b|one.?time.?pass|(?:upi|atm|card)\s*pin|expiry|exp.?date|net.?banking|"
+                               r"ifsc|security.?code)", re.I)
 
 
 def is_sensitive_label(label: str) -> bool:

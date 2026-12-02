@@ -31,7 +31,7 @@ _EXIT_RE = re.compile(r"^(?:(?:ok(?:ay)?|thanks?|thank you)[, ]+)?(?:goodbye|goo
 _CANCEL_RE = re.compile(r"^(?:never ?mind|cancel|forget it|nothing)$", re.I)
 # How a command that failed (and printed why) ends.
 _STOPS = tuple({SystemExit, click.exceptions.Exit, click.exceptions.Abort, typer.Exit, typer.Abort})
-_SLOW_KINDS = ("research", "web_task", "routine", "agent_task")
+_SLOW_KINDS = ("research", "web_task", "routine", "agent_task", "ticket")
 
 
 def wake_pattern(wake_word: str = "friday") -> re.Pattern:
@@ -154,6 +154,8 @@ def handle(text: str, understand=None, run_intent=None, say: Callable[[str], Non
         return _spoken_todos()
     if intent.kind in ("agenda", "briefing"):
         return to_speech(printed, limit=600)
+    if intent.kind == "ticket":
+        return to_speech(printed, limit=500) or "Done."
     if intent.kind == "chat":
         return to_speech(printed, limit=500) or "Sorry, I don't have an answer for that."
     return to_speech(printed) or "Done."

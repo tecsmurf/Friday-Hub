@@ -116,6 +116,36 @@ web:
   research:
     max_sources: 6
     output_dir: ./data/research
+  tickets:
+    # Where Friday books each kind of ticket (any site works; it reads the page like you do).
+    sites:
+      train: https://www.irctc.co.in/nget/train-search
+      flight: https://www.google.com/travel/flights
+      bus: https://www.redbus.in
+      movie: https://in.bookmyshow.com
+      event: https://in.bookmyshow.com/explore/events
+    preferences: ""              # e.g. "3AC or sleeper, window seat, no red-eye flights"
+    max_steps: 35
+    handoff_minutes: 20          # how long the payment window stays open for you
+
+# Your details for bookings (sign in to each site once with `friday web login <site>`).
+# Friday never stores or types card, UPI, bank, PIN or OTP details: you always pay yourself.
+profile:
+  name: ""
+  age: ""
+  gender: ""
+  phone: ""
+  email: ""
+  berth_preference: ""           # trains, e.g. lower
+  seat_preference: ""            # flights/buses, e.g. window
+  travellers: []                 # others you book for: [{name: ..., age: ..., gender: ...}]
+
+# Your computer: "Friday, open spotify", "open my downloads", "in my website project, fix the header"
+desktop:
+  apps: {}                       # spoken name -> program/shortcut/URI, e.g. {"music": "spotify:"}
+  folders: {}                    # spoken name -> folder, e.g. {"college": "D:/College"}
+  projects: {}                   # spoken name -> code folder, e.g. {"friday hub": "C:/code/Friday-Hub"}
+  code_dirs: []                  # folders holding your projects; each subfolder becomes a project name
 
 voice:
   # Speech recognition (offline, faster-whisper). Bigger = more accurate, slower:

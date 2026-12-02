@@ -258,6 +258,79 @@ def do_chat(text: str):
     console.print(Text(f"  {answer}"))
 
 
+# ── Your computer: apps, system controls, coding in a project ───────────
+
+
+def do_open_app(name: str):
+    from friday.desktop import DesktopError, open_thing
+
+    try:
+        _ok(open_thing(name))
+    except DesktopError as exc:
+        _fail(str(exc))
+
+
+def do_system(action: str):
+    from friday.desktop import DesktopError, system_action
+
+    try:
+        _ok(system_action(action))
+    except DesktopError as exc:
+        _fail(str(exc))
+
+
+def do_project_task(task: str, project: str):
+    """Run a coding agent inside a named project folder."""
+    import os
+
+    from friday.desktop import find_project
+
+    folder = find_project(project)
+    if not folder:
+        _fail(f"I don't know a project called {project}. Add it to friday.yaml under desktop: projects: "
+              f"(name: folder), or put your code folders under desktop: code_dirs:.")
+    show_info(f"Working in {folder}")
+    previous = os.getcwd()
+    os.chdir(folder)
+    try:
+        from friday.cli import run as run_task
+
+        run_task(task=[task], agent=None)
+    finally:
+        os.chdir(previous)
+
+
+# ── Tickets ────────────────────────────────────────────────────────────
+
+
+def do_ticket(intent, text: str):
+    """Book tickets in a visible browser, stopping at payment for the user."""
+    from friday.web.safety import ask_user
+    from friday.web.tickets import parse_ticket, run_booking
+
+    request = intent.extra.get("ticket") or parse_ticket(text)
+    if request is None:
+        from friday.web import cli as web
+
+        web.do_task(f"{text}. Stop before any payment and never type payment details.", show=True)
+        return
+    if request.kind in ("train", "flight", "bus") and not (request.origin and request.destination):
+        _fail(f"From where to where? e.g. \"book a {request.kind} ticket from Delhi to Mumbai on Friday\"", code=2)
+    if request.kind in ("train", "flight", "bus") and not request.when:
+        _fail("Which day should I book it for?", code=2)
+    show_info(f"Booking {request.describe()} in a browser window. I'll stop before payment.")
+    try:
+        outcome = run_booking(request, confirm=ask_user,
+                              say=lambda m: console.print(Text(f"  → {m}", style="dim")))
+    except Exception as exc:
+        _fail(f"The booking couldn't start: {exc}")
+    console.print(Text(f"  {outcome.answer}"))
+    if outcome.waiting_for_payment:
+        _ok("Ready for payment. Finish paying in the browser window; Friday never enters payment details.")
+    elif not outcome.success:
+        raise typer.Exit(1)
+
+
 # ── ask ────────────────────────────────────────────────────────────────
 
 
@@ -311,6 +384,14 @@ def run_intent(intent, text: str) -> None:
         show_free(intent.when, intent.duration)
     elif intent.kind == "chat":
         do_chat(text)
+    elif intent.kind == "ticket":
+        do_ticket(intent, text)
+    elif intent.kind == "open_app":
+        do_open_app(intent.title)
+    elif intent.kind == "system":
+        do_system(intent.action or "")
+    elif intent.kind == "agent_task" and intent.extra.get("project"):
+        do_project_task(intent.title, intent.extra["project"])
     elif intent.kind == "automate":
         if not intent.repeat:
             _fail("How often? e.g. \"every weekday at 8am brief me\"", code=2)

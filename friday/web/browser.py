@@ -271,7 +271,12 @@ class Browser:
         if form is not None:
             form["has_payment"] = is_payment_field(form.get("fields", ""))
         if action == "fill":
-            reason = needs_confirmation("fill", info.get("field", "") + " " + info.get("label", ""))
+            descriptor = info.get("field", "") + " " + info.get("label", "")
+            if is_payment_field(descriptor):
+                # Never typed, whatever the user or the model says: payment stays with the user.
+                raise ConfirmationRequired(f"type payment details ({descriptor.strip()[:60]}); "
+                                           "Friday never does that, the user pays themselves")
+            reason = needs_confirmation("fill", descriptor)
         elif action == "click" and info.get("is_submit") and form:
             reason = needs_confirmation("click", info.get("label", "")) or needs_confirmation(
                 "submit", form={**form, "submit_labels": [info.get("label", "")]})
