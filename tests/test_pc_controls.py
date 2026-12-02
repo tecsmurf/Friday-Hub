@@ -39,3 +39,21 @@ def test_stopwatch(tmp_path):
     assert extras.stopwatch("stop", NOW + timedelta(hours=1, minutes=2, seconds=5), path) == \
         "Stopped at 1 hour and 2 minutes."
     assert not path.exists()
+
+
+@pytest.mark.parametrize("guess, text, expected", [
+    ("quick", "what is the meaning of life?", "chat"),
+    ("expense", "sort out my budget spreadsheet", "agent_task"),
+    ("power", "is it safe to turn off my pc?", "chat"),
+])
+def test_model_guesses_that_need_rule_details_fall_back(monkeypatch, guess, text, expected):
+    import asyncio
+
+    from friday.assistant import intent as intent_mod
+    from friday.models import router
+
+    async def fake_chat(**kwargs):
+        return {"content": '{"kind": "%s", "title": "x"}' % guess}
+
+    monkeypatch.setattr(router, "chat", fake_chat)
+    assert asyncio.run(intent_mod.parse_with_llm(text, now=NOW)).kind == expected

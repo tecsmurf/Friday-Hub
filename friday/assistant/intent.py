@@ -267,6 +267,11 @@ _OCCASION_RE = re.compile(
     r"[a-z]+\s+\d{1,2}(?:st|nd|rd|th)?))$", re.I)
 
 
+# Kinds whose handlers need details that only the phrase rules extract; a model guess falls back.
+_RULES_ONLY = {"list_add", "list_remove", "quick", "occasion", "expense", "shortcut", "shortcut_add", "stopwatch",
+               "snooze", "smalltalk", "power", "dial", "set_volume", "close_app", "list_clear", "reschedule"}
+
+
 def _more_commands(raw: str, now: datetime | None) -> Intent | None:
     """Lists, reminders management, next appointment, rescheduling, calls, power and small talk."""
     m = _OCCASION_RE.match(raw)
@@ -705,6 +710,8 @@ async def parse_with_llm(text: str, now: datetime | None = None) -> Intent:
     kind = data.get("kind")
     if kind not in KINDS:
         raise ValueError(f"unknown intent {kind!r}")
+    if kind in _RULES_ONLY:  # these need details only the phrase rules fill in
+        kind = "chat" if looks_like_question(text) else "agent_task"
 
     def opt(key):
         value = data.get(key)
