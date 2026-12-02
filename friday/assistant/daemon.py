@@ -84,6 +84,25 @@ async def run_automation(assistant: Assistant, automation: Automation, desktop: 
     return "failed", f"unknown action {automation.action}"
 
 
+LAST_REMINDER_PATH = ROOT_DIR / "data" / "last_reminder.txt"
+
+
+def remember_last_reminder(text: str) -> None:
+    """So "snooze" knows what to bring back."""
+    try:
+        LAST_REMINDER_PATH.parent.mkdir(parents=True, exist_ok=True)
+        LAST_REMINDER_PATH.write_text(text, encoding="utf-8")
+    except OSError:
+        pass
+
+
+def last_reminder() -> str | None:
+    try:
+        return LAST_REMINDER_PATH.read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
+
+
 async def tick(assistant: Assistant, now: datetime | None = None, desktop: bool = True) -> dict:
     """Process everything due at ``now``. Returns counts for logging/tests."""
     now = now or datetime.now()
@@ -97,6 +116,7 @@ async def tick(assistant: Assistant, now: datetime | None = None, desktop: bool 
         late = now - reminder.due
         suffix = f" (was due {format_when(reminder.due, now)})" if late > timedelta(minutes=10) else ""
         notify("Friday reminder", reminder.text + suffix, desktop=desktop)
+        remember_last_reminder(reminder.text)
         delivered += 1
 
     for automation in store.due_automations(now):

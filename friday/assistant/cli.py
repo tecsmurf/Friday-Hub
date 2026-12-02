@@ -326,6 +326,9 @@ def do_pc(intent):
 def do_system(action: str):
     from friday.desktop import DesktopError, system_action
 
+    if action == "empty_bin" and not _confirm("empty the recycle bin (this can't be undone)"):
+        show_info("Okay, I left it.")
+        return
     try:
         _ok(system_action(action))
     except DesktopError as exc:
@@ -696,6 +699,9 @@ def do_clipboard(verb: str, lang: str = ""):
         text = read_clipboard()
     except ClipboardError as exc:
         _fail(str(exc))
+    if verb == "read":
+        console.print(Text(f"  {text[:1500]}"))
+        return
     from friday.models import router as model_router
 
     try:
@@ -834,6 +840,15 @@ def run_intent(intent, text: str) -> None:
         do_occasion(intent)
     elif intent.kind == "expense":
         do_expense(intent)
+    elif intent.kind == "snooze":
+        from friday.assistant.daemon import last_reminder
+
+        text = last_reminder()
+        if not text:
+            _fail("There's no recent reminder to snooze.")
+        minutes = intent.duration or 10
+        _assistant().remind(text, datetime.now() + timedelta(minutes=minutes))
+        _ok(f"Okay, I'll remind you again in {minutes} minutes.")
     elif intent.kind == "recap":
         from friday.assistant.recap import day_recap
 

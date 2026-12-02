@@ -22,3 +22,9 @@ venv/
 .vscode/
 .DS_Store
 Thumbs.db
+# Friday's runtime data (your reminders, notes, lists, spending, call messages)
+data/*
+!data/.gitkeep
+!data/logs/
+data/logs/*
+!data/logs/.gitkeep

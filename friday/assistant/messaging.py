@@ -31,7 +31,7 @@ _CHECK_RE = re.compile(
     r"^(?:do i have|any|are there any)\s+(?:new\s+|unread\s+)?(?P<app2>emails?|mails?|whatsapp messages|whatsapps?|messages)"
     r"(?:\s+on whatsapp)?$", re.I)
 _CLIP_RE = re.compile(
-    r"^(?P<verb>summari[sz]e|translate|explain|fix|proofread|shorten|rewrite|reply to)\s+(?:the\s+|this\s+|my\s+)?"
+    r"^(?P<verb>summari[sz]e|read(?: out| aloud| me)?|translate|explain|fix|proofread|shorten|rewrite|reply to)\s+(?:the\s+|this\s+|my\s+)?"
     r"(?:text\s+(?:in|on)\s+(?:my\s+|the\s+)?)?clipboard(?:\s+(?:text|contents))?(?:\s+(?:in|into|to)\s+(?P<lang>[A-Za-z]+))?$",
     re.I)
 
@@ -101,7 +101,8 @@ def parse_clipboard(text: str) -> tuple[str, str] | None:
     m = _CLIP_RE.match(" ".join(text.split()).strip())
     if not m:
         return None
-    return m.group("verb").lower().replace("summarise", "summarize"), (m.group("lang") or "")
+    verb = m.group("verb").lower().replace("summarise", "summarize")
+    return ("read" if verb.startswith("read") else verb), (m.group("lang") or "")
 
 
 def read_clipboard() -> str:

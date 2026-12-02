@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import webbrowser
+from datetime import datetime
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -191,7 +192,13 @@ _PS_KEYS = "$w = New-Object -ComObject WScript.Shell; 1..{n} | ForEach-Object {{
 
 
 def system_action(action: str) -> str:
-    """lock, volume up/down/mute, sleep_display. Windows only for now."""
+    """lock, volume up/down/mute, screenshot, empty_bin. Windows only for now (screenshot works anywhere)."""
+    if action == "screenshot":
+        folder = Path.home() / "Pictures" / "Screenshots"
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"Friday {datetime.now():%Y-%m-%d %H%M%S}.png"
+        path.write_bytes(screenshot_png())
+        return f"Screenshot saved in Pictures, Screenshots, as {path.name}."
     if sys.platform != "win32":
         raise DesktopError("System controls work on Windows only for now.")
     if action == "lock":
@@ -205,6 +212,11 @@ def system_action(action: str) -> str:
         subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", _PS_KEYS.format(n=presses, code=code)],
                        capture_output=True, timeout=15, check=False)
         return {"up": "Volume up.", "down": "Volume down.", "mute": "Muted.", "unmute": "Unmuted."}[direction]
+    if action == "empty_bin":
+        exe = shutil.which("powershell") or "powershell"
+        subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"],
+                       capture_output=True, timeout=120, check=False)
+        return "Emptied the recycle bin."
     raise DesktopError(f"Unknown system action {action}")
 
 

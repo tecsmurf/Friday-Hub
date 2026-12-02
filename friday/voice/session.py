@@ -29,6 +29,8 @@ _EXIT_RE = re.compile(r"^(?:(?:ok(?:ay)?|thanks?|thank you)[, ]+)?(?:goodbye|goo
                       r"stop listening|that'?s all|that is all|go to sleep|we'?re done|see you(?: later)?)"
                       r"(?:[, ]+(?:friday|thanks?|thank you))?$", re.I)
 _CANCEL_RE = re.compile(r"^(?:never ?mind|cancel|forget it|nothing)$", re.I)
+_REPEAT_RE = re.compile(r"^(?:repeat(?: that| it)?|say (?:that|it) again|what did you (?:just )?say|come again|"
+                        r"pardon(?: me)?|sorry\?? what)$", re.I)
 # How a command that failed (and printed why) ends.
 _STOPS = tuple({SystemExit, click.exceptions.Exit, click.exceptions.Abort, typer.Exit, typer.Abort})
 _SLOW_KINDS = ("research", "web_task", "routine", "agent_task", "ticket")
@@ -174,6 +176,7 @@ class Conversation:
     say_out_loud: bool = True
     handler: Callable[..., str] | None = None  # default: handle()
     always_on: bool = False  # "goodbye" goes back to waiting instead of ending
+    last_answer: str = ""
 
     def reply(self, message: str) -> None:
         console.print(Text(f"  Friday: {message}", style="bright_cyan"))
@@ -197,11 +200,15 @@ class Conversation:
         if _CANCEL_RE.match(command):
             self.reply("Okay.")
             return True
+        if _REPEAT_RE.match(command.rstrip("?")):
+            self.reply(self.last_answer or "I haven't said anything yet.")
+            return True
         console.print(Text(f"  You: {command}", style="bold"))
         try:
             answer = (self.handler or handle)(command, say=self.reply)
         except Exception as exc:
             answer = f"Sorry, something went wrong: {exc}"
+        self.last_answer = answer
         self.reply(answer)
         return True
 
