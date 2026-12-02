@@ -69,6 +69,8 @@ After that Friday runs in the background every time you log in. Just say **"Frid
 | "Friday, what's my next meeting?" / "move my dentist appointment to Friday 4pm" | next appointment; reschedules after your yes, still refusing clashes |
 | "Friday, call Mom" | dials a number from `contacts:` in friday.yaml through Phone Link, after your yes |
 | "Friday, close Spotify" / "set the volume to 40" / "shut down the computer" | apps, volume and power (shutdown and restart ask first; "cancel shutdown" stops it) |
+| "Friday, what's 15% of 2400?" / "convert 5 km to miles" / "100 dollars in rupees" | instant answers without an AI model (currency from the free open.er-api.com rates) |
+| "Friday, how many days until Christmas?" / "flip a coin" / "focus for 25 minutes" | dates, coin and dice, and focus sessions with break reminders |
 | "Friday, what's on my screen?" / "explain this error" | a local vision model looks at a screenshot (`ollama pull qwen2.5vl:3b`; nothing leaves your PC) |
 | "Friday, book two train tickets from Delhi to Mumbai on Friday" | searches IRCTC in a browser window, fills your details, stops at payment so you pay yourself |
 | "Friday, book 2 tickets for Dune tonight" / "a flight from Bangalore to Goa next Monday" | same for movies, events, flights and buses (sites set in `web.tickets`) |

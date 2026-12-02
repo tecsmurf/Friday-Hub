@@ -426,6 +426,7 @@ HELP_TEXT = (
     "I can open apps, files and websites, play music, check the weather and news, and remember things you tell me. "
     "I can send WhatsApps and emails after you say yes, research topics on the web, and hand coding to an AI agent. "
     "I can announce calls and take messages, look at your screen, and run your own shortcuts. "
+    "I also do maths, unit and currency conversions, shopping lists and focus sessions. "
     "Just say Friday, then what you need."
 )
 
@@ -528,6 +529,29 @@ def do_more(intent):
             _ok(desktop.set_volume(intent.duration or 0))
     except desktop.DesktopError as exc:
         _fail(str(exc))
+
+
+def do_quick(intent):
+    """Maths, conversions, dates, coin and dice, focus sessions."""
+    from friday.assistant import quick
+    from friday.assistant.extras import ExtrasError
+
+    q = intent.extra["quick"]
+    try:
+        if q.kind == "currency":
+            with console.status("[bright_blue]Checking the exchange rate...[/]"):
+                text = quick.answer(q)
+        else:
+            text = quick.answer(q)
+    except (ExtrasError, ValueError) as exc:
+        _fail(str(exc))
+    if q.kind == "focus":
+        assistant = _assistant()
+        for when, message in quick.focus_plan(q.args["minutes"], datetime.now()):
+            assistant.remind(message, when)
+        _ok(text)
+        return
+    console.print(Text(f"  {text}"))
 
 
 def show_help():
@@ -767,6 +791,8 @@ def run_intent(intent, text: str) -> None:
         do_more(intent)
     elif intent.kind == "help":
         show_help()
+    elif intent.kind == "quick":
+        do_quick(intent)
     elif intent.kind == "remind_on_start":
         from friday.assistant import extras
 
