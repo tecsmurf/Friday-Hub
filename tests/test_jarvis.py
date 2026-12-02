@@ -161,6 +161,13 @@ def test_chat_answer_strips_thinking(monkeypatch):
 # ── Voice confirmations ────────────────────────────────────────────────
 
 
+def test_trailing_noise_from_whisper_is_dropped():
+    from friday.voice.session import clean_command
+
+    assert clean_command("What time is it? //") == "What time is it"
+    assert parse_rules(clean_command("What time is it? //")).kind == "clock"
+
+
 @pytest.mark.parametrize("said,verdict", [
     ("Yes.", True), ("yeah go ahead", True), ("Okay", True), ("No!", False), ("don't", False),
     ("never mind", False), ("hmm what", None), ("", None),
