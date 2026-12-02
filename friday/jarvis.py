@@ -1,0 +1,424 @@
+"""
+Always-on Friday: one process that does everything in the background.
+
+``friday start`` runs the scheduler (reminders, automations, calendar sync)
+and the hands-free voice assistant together, so "Friday, ..." works at any
+time and reminders are spoken as well as shown. Without a microphone or the
+voice extras it keeps running as the scheduler alone.
+
+``friday autostart install`` starts it when you log in (Windows Task
+Scheduler); ``friday setup`` checks and prepares everything in one go.
+"""
+
+import asyncio
+import importlib.util
+import logging
+import queue
+import shutil
+import subprocess
+import sys
+import threading
+from datetime import datetime
+from pathlib import Path
+
+import typer
+from rich.markup import escape
+from rich.text import Text
+
+from friday.config import ROOT_DIR
+from friday.display import console, show_error, show_info
+
+log = logging.getLogger(__name__)
+
+TASK_NAME = "FridayHub"
+OLD_DAEMON_TASK = "FridayHubDaemon"
+LOG_PATH = ROOT_DIR / "data" / "logs" / "friday.log"
+
+autostart_app = typer.Typer(help="Start Friday automatically when you log in.", no_args_is_help=True)
+
+
+def _ok(message: str) -> None:
+    console.print(Text("  ✓ ", style="bold green") + Text(message))
+
+
+def _warn(message: str) -> None:
+    console.print(Text("  ! ", style="bold yellow") + Text(message))
+
+
+# ── Speech from several threads ─────────────────────────────────────────
+
+
+class SpeechWorker:
+    """Owns the speech engine on one thread; ``say`` can be called from any.
+
+    pyttsx3/SAPI objects belong to the thread that made them, and the
+    scheduler speaks reminders from its own thread, so every sentence is
+    handed to this worker and ``say`` waits until it has been spoken.
+    """
+
+    def __init__(self, factory=None):
+        self._queue: queue.Queue = queue.Queue()
+        self._ready = threading.Event()
+        self._factory = factory
+        self.name = "starting"
+        self._thread = threading.Thread(target=self._run, name="friday-speech", daemon=True)
+        self._thread.start()
+        self._ready.wait(timeout=30)
+
+    def _run(self) -> None:
+        if sys.platform == "win32":
+            try:  # COM must be initialised on each thread that uses SAPI
+                import comtypes
+
+                comtypes.CoInitialize()
+            except Exception:
+                pass
+        try:
+            if self._factory:
+                speaker = self._factory()
+            else:
+                from friday.voice.speech import get_speaker
+
+                speaker = get_speaker()
+        except Exception as exc:
+            log.info("No speech engine: %s", exc)
+            from friday.voice.speech import SilentSpeaker
+
+            speaker = SilentSpeaker()
+        self.name = speaker.name
+        self._ready.set()
+        while True:
+            text, done, errors = self._queue.get()
+            try:
+                speaker.say(text)
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                done.set()
+
+    def say(self, text: str) -> None:
+        done, errors = threading.Event(), []
+        self._queue.put((text, done, errors))
+        done.wait(timeout=120)
+        if errors:
+            raise errors[0]
+
+
+# ── The always-on process ──────────────────────────────────────────────
+
+
+def _log_to_file() -> None:
+    """Started without a console (pythonw at log-on): keep a log instead."""
+    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    handler = logging.FileHandler(LOG_PATH, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    root = logging.getLogger()
+    root.addHandler(handler)
+    root.setLevel(logging.INFO)
+    if sys.stdout is None or sys.stderr is None:
+        stream = open(LOG_PATH, "a", encoding="utf-8", buffering=1)  # noqa: SIM115 - lives as long as the process
+        sys.stdout = sys.stdout or stream
+        sys.stderr = sys.stderr or stream
+        console.file = stream
+
+
+def start_scheduler(tick_seconds: int = 30, desktop: bool = True) -> threading.Thread:
+    """Run the reminder/automation daemon on a background thread."""
+    from friday.assistant.daemon import run_forever
+
+    def _run():
+        try:
+            asyncio.run(run_forever(tick_seconds=tick_seconds, desktop=desktop))
+        except Exception:
+            log.exception("Scheduler stopped")
+
+    thread = threading.Thread(target=_run, name="friday-scheduler", daemon=True)
+    thread.start()
+    return thread
+
+
+def voice_ready() -> str | None:
+    """Why hands-free voice can't run here, or None when it can."""
+    missing = [m for m in ("faster_whisper", "sounddevice", "numpy") if not importlib.util.find_spec(m)]
+    if missing:
+        return f"voice extras missing ({', '.join(missing)}); install with: pip install -e \".[voice]\""
+    return None
+
+
+def run_jarvis(voice: bool = True, speak: bool = True, tick_seconds: int = 30, popups: bool = True) -> None:
+    """Scheduler + hands-free voice. Blocks until Ctrl+C."""
+    from friday.assistant import notify
+
+    speaker = SpeechWorker() if speak else None
+    start_scheduler(tick_seconds=tick_seconds, desktop=popups)
+    console.print(Text("  Scheduler running: reminders, automations and calendar sync.", style="green"))
+
+    reason = None if voice else "voice turned off (--no-voice)"
+    reason = reason or voice_ready()
+    if reason is None:
+        from friday.voice.cli import _hands_free
+        from friday.voice.listen import Transcriber, VoiceUnavailable
+        from friday.voice.session import Conversation
+        from friday.voice.speech import SilentSpeaker
+
+        speaker = speaker or SilentSpeaker()
+        conversation = Conversation(speaker, say_out_loud=speak, always_on=True)
+        transcriber = Transcriber()
+
+        def ready():
+            if speak:  # reminders and briefings are read aloud too, through the same muted speaker
+                notify.set_announcer(lambda title, body: conversation.reply(notify.spoken_text(title, body)))
+            hour = datetime.now().hour
+            part = "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
+            conversation.reply(f"Good {part}. Friday is online.")
+
+        try:
+            with console.status(f"[bright_blue]Loading speech model ({transcriber.model_name})...[/]"):
+                transcriber.load()
+            conversation.run(_hands_free(conversation, transcriber, speaker, ready=ready))
+            return
+        except VoiceUnavailable as exc:
+            reason = str(exc)
+        finally:
+            notify.set_announcer(None)
+
+    log.warning("Hands-free voice is off: %s", reason)
+    show_info(f"Hands-free voice is off: {reason}. Reminders and automations still run.")
+    if speak and speaker is not None and speaker.name != "none":
+        notify.set_announcer(lambda title, body: speaker.say(notify.spoken_text(title, body)))
+    threading.Event().wait()  # keep the scheduler alive until Ctrl+C
+
+
+def start(
+    no_voice: bool = typer.Option(False, "--no-voice", help="Scheduler only, don't listen for \"Friday\""),
+    quiet: bool = typer.Option(False, "--quiet", "-q", help="Don't speak; print and pop up only"),
+    no_popups: bool = typer.Option(False, "--no-popups", help="No desktop popups for reminders"),
+    tick: int = typer.Option(30, "--tick", min=5, help="Seconds between scheduler checks"),
+):
+    """Run Friday always-on: say "Friday, ..." any time; reminders and automations run too."""
+    if sys.stdout is None or not sys.stdout.isatty():
+        _log_to_file()
+    try:
+        run_jarvis(voice=not no_voice, speak=not quiet, tick_seconds=tick, popups=not no_popups)
+    except KeyboardInterrupt:
+        console.print()
+        show_info("Friday stopped.")
+
+
+# ── Start at log-on ────────────────────────────────────────────────────
+
+
+def launch_command(console_window: bool = False) -> list[str]:
+    """Command that runs ``friday start`` with this interpreter (no window on Windows by default)."""
+    python = Path(sys.executable)
+    if sys.platform == "win32" and not console_window:
+        pythonw = python.with_name("pythonw.exe")
+        if pythonw.exists():
+            python = pythonw
+    return [str(python), "-m", "friday", "start"]
+
+
+def windows_task_command(console_window: bool = False) -> list[str]:
+    launch = launch_command(console_window)
+    task_run = " ".join(f'"{part}"' if " " in part else part for part in launch)
+    return ["schtasks", "/Create", "/SC", "ONLOGON", "/TN", TASK_NAME, "/TR", task_run, "/RL", "LIMITED", "/F"]
+
+
+def install_autostart(console_window: bool = False, run_now: bool = True) -> tuple[bool, str]:
+    """Register ``friday start`` at log-on. Returns (ok, message)."""
+    if sys.platform != "win32":
+        from friday.assistant.daemon import autostart_instructions
+
+        text = autostart_instructions().replace("daemon run", "start")
+        return False, "Automatic install is Windows-only here. To do it yourself:\n" + text
+    result = subprocess.run(windows_task_command(console_window), capture_output=True, text=True)
+    if result.returncode != 0:
+        return False, f"Task Scheduler refused: {(result.stderr or result.stdout).strip()}"
+    # `friday start` includes the scheduler, so the old daemon-only task would duplicate popups.
+    subprocess.run(["schtasks", "/Delete", "/TN", OLD_DAEMON_TASK, "/F"], capture_output=True, text=True)
+    if run_now:
+        subprocess.run(["schtasks", "/Run", "/TN", TASK_NAME], capture_output=True, text=True)
+    return True, "Friday starts in the background each time you log in" + (" (and is starting now)." if run_now else ".")
+
+
+@autostart_app.command("install")
+def autostart_install(
+    window: bool = typer.Option(False, "--window", help="Show a console window with what Friday hears and says"),
+    no_start: bool = typer.Option(False, "--no-start", help="Don't start it right now"),
+):
+    """Run `friday start` (voice + reminders) every time you log in."""
+    ok, message = install_autostart(console_window=window, run_now=not no_start)
+    if not ok:
+        (show_error if sys.platform == "win32" else show_info)(message)
+        raise typer.Exit(1 if sys.platform == "win32" else 0)
+    _ok(message)
+    show_info(f"Log: {LOG_PATH}")
+
+
+@autostart_app.command("uninstall")
+def autostart_uninstall():
+    """Stop starting Friday at log-on (and stop the running one)."""
+    if sys.platform != "win32":
+        show_info("Remove the systemd/launchd entry you created for Friday.")
+        return
+    subprocess.run(["schtasks", "/End", "/TN", TASK_NAME], capture_output=True, text=True)
+    result = subprocess.run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"], capture_output=True, text=True)
+    if result.returncode != 0:
+        show_error((result.stderr or result.stdout).strip())
+        raise typer.Exit(1)
+    _ok("Friday no longer starts at log-on.")
+
+
+@autostart_app.command("status")
+def autostart_status():
+    """Show whether Friday starts at log-on and is running."""
+    if sys.platform != "win32":
+        show_info("Log-on start is managed by your systemd/launchd entry on this system.")
+        return
+    result = subprocess.run(["schtasks", "/Query", "/TN", TASK_NAME, "/FO", "LIST"], capture_output=True, text=True)
+    if result.returncode != 0:
+        show_info("Not installed. Run: friday autostart install")
+        return
+    status = next((line.split(":", 1)[1].strip() for line in result.stdout.splitlines()
+                   if line.lower().startswith("status")), "unknown")
+    _ok(f"Installed; task status: {status}. Log: {LOG_PATH}")
+
+
+# ── One-command setup ──────────────────────────────────────────────────
+
+
+def _step(title: str) -> None:
+    console.print(f"\n[bold bright_cyan]{escape(title)}[/]")
+
+
+def _run_quiet(args: list[str], timeout: int = 900) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return 1, str(exc)
+    return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+def setup(
+    skip_install: bool = typer.Option(False, "--skip-install", help="Don't pip-install the optional extras"),
+    no_autostart: bool = typer.Option(False, "--no-autostart", help="Don't start Friday at log-on"),
+    no_mic_test: bool = typer.Option(False, "--no-mic-test", help="Skip the microphone and speaker test"),
+):
+    """Set up everything: voice, browser, calendar check, AI models, and start at log-on."""
+    from friday.config import config
+
+    problems: list[str] = []
+    repo = Path(__file__).resolve().parent.parent
+
+    _step("1. Optional features (voice, browser, Google Calendar)")
+    extras = {"voice": ("faster_whisper", "sounddevice", "pyttsx3"), "browser": ("playwright",),
+              "google": ("google_auth_oauthlib",)}
+    missing = [name for name, mods in extras.items() if any(not importlib.util.find_spec(m) for m in mods)]
+    if not missing:
+        _ok("All installed.")
+    elif skip_install:
+        _warn(f"Not installed: {', '.join(missing)}")
+        problems.append(f'pip install -e ".[{",".join(missing)}]"')
+    else:
+        target = f"{repo}[{','.join(missing)}]" if (repo / "pyproject.toml").exists() else f"friday-hub[{','.join(missing)}]"
+        args = [sys.executable, "-m", "pip", "install"] + (["-e"] if (repo / "pyproject.toml").exists() else []) + [target]
+        with console.status(f"[bright_blue]Installing {', '.join(missing)}...[/]"):
+            code, out = _run_quiet(args)
+        if code == 0:
+            _ok(f"Installed {', '.join(missing)}.")
+            importlib.invalidate_caches()
+        else:
+            _warn(f"pip failed: {out.splitlines()[-1] if out else code}")
+            problems.append(f'pip install -e ".[{",".join(missing)}]"')
+
+    _step("2. Browser for web research and tasks")
+    if importlib.util.find_spec("playwright"):
+        with console.status("[bright_blue]Downloading Chromium (one time)...[/]"):
+            code, out = _run_quiet([sys.executable, "-m", "playwright", "install", "chromium"])
+        if code == 0:
+            _ok("Browser ready.")
+        elif sys.platform == "win32":
+            _ok("Chromium download failed; Friday will use Microsoft Edge instead.")
+        else:
+            _warn("Chromium download failed.")
+            problems.append("friday web setup")
+    else:
+        _warn("Playwright not installed, so web research and browser tasks are off.")
+
+    _step("3. Voice")
+    reason = voice_ready()
+    if reason:
+        _warn(reason)
+        problems.append('pip install -e ".[voice]"')
+    else:
+        from friday.voice.listen import Transcriber, VoiceUnavailable
+
+        transcriber = Transcriber()
+        try:
+            with console.status(f"[bright_blue]Downloading speech model {transcriber.model_name}...[/]"):
+                transcriber.load()
+            _ok(f"Speech model {transcriber.model_name} ready (offline from now on).")
+        except VoiceUnavailable as exc:
+            _warn(str(exc))
+            problems.append("friday voice setup")
+        if not no_mic_test:
+            code = subprocess.call([sys.executable, "-m", "friday", "voice", "setup"])
+            if code != 0:
+                problems.append("friday voice setup")
+
+    _step("4. AI model for understanding and answering")
+    from friday.models import router as model_router
+
+    try:
+        status = asyncio.run(model_router.get_provider_status())
+    except Exception as exc:
+        status = {}
+        log.info("Provider check failed: %s", exc)
+    if status.get("ollama", {}).get("available"):
+        model = (config.get("models", {}).get("fast", {}) or {}).get("ollama", "qwen3:4b")
+        _ok(f"Ollama is running (fast model: {model}; pull it with `ollama pull {model}` if needed).")
+    elif status.get("openrouter", {}).get("available"):
+        _ok("Using OpenRouter (cloud).")
+    else:
+        _warn("No AI model reachable. Friday still understands common requests, but free-form questions need "
+              "Ollama (https://ollama.com, then `ollama pull qwen3:4b`) or OPENROUTER_API_KEY in .env.")
+        problems.append("install Ollama and run: ollama pull qwen3:4b")
+    agents = [name for name in ("claude", "codex", "openclaw") if shutil.which(name)]
+    if agents:
+        _ok(f"Coding agents found: {', '.join(agents)}.")
+    else:
+        _warn("No coding agent CLI found (claude, codex or openclaw); coding requests won't run.")
+
+    _step("5. Google Calendar")
+    from friday.assistant import google_calendar
+
+    try:
+        connected = google_calendar.get_provider() is not None
+    except Exception:
+        connected = False
+    if connected:
+        _ok("Connected.")
+    else:
+        show_info("Not connected (optional). See README 'Google Calendar', then: "
+                  "friday calendar connect --credentials <file>")
+
+    _step("6. Start at log-on")
+    if no_autostart:
+        show_info("Skipped. Run `friday start` yourself, or later: friday autostart install")
+    else:
+        ok, message = install_autostart()
+        (_ok if ok else show_info)(message)
+        if not ok and sys.platform == "win32":
+            problems.append("friday autostart install")
+
+    console.print()
+    if problems:
+        _warn("Almost there. Still to do: " + "; ".join(dict.fromkeys(problems)))
+    else:
+        _ok('All set. Say "Friday, what\'s on today?"')
+
+
+def register(app: typer.Typer) -> None:
+    app.command("start")(start)
+    app.command("setup")(setup)
+    app.add_typer(autostart_app, name="autostart")

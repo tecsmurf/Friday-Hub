@@ -25,7 +25,7 @@ from friday.assistant.timeparse import (
 log = logging.getLogger(__name__)
 
 KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
-         "screenshot", "web_task", "routine", "agent_task")
+         "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -146,10 +146,73 @@ def parse_web(raw: str) -> Intent | None:
     return None
 
 
+_CLOCK_RE = re.compile(r"^(?:what(?:'?s| is) the (?:time|date)|what time is it|what(?:'?s| is) today'?s date|"
+                       r"what day is (?:it|today)|what(?:'?s| is) the day(?: today)?|what is the date today|"
+                       r"(?:tell me )?the time)(?: (?:now|right now|today|please))?$", re.I)
+_BRIEFING_RE = re.compile(r"^(?:(?:good )?morning(?: friday)?|brief me(?: on (?:my|the) day| for (?:today|tomorrow))?|"
+                          r"(?:give me |read me )?(?:my |the )?(?:daily |morning )?briefing(?: for (?:today|tomorrow))?|"
+                          r"how does my day look(?: like)?|how(?:'s| is) my day(?: looking)?)$", re.I)
+_CANCEL_EVENT_RE = re.compile(
+    r"^(?:cancel|delete|remove|call off|drop)\s+(?:my\s+|the\s+|that\s+)?(.*?)\s*"
+    r"\b(?:appointment|meeting|call|event|booking)s?\b(.*)$", re.I)
+_DONE_RE = re.compile(
+    r"^(?:mark|tick off|tick|check off|cross off|cross out)[\s,]+(.+?)(?:\s+(?:as\s+)?(?:done|complete|completed|finished))?$|"
+    r"^(?:complete|finish)\s+(?:the\s+)?(?:todo|to-do|task)\s+(.+)$|"
+    r"^(?:i(?:'ve| have)?\s+)?(?:finished|completed|done with)\s+(.+)$|"
+    r"^(?:remove|delete|take)\s+(.+?)\s+(?:from|off)\s+(?:my\s+|the\s+)?(?:todo|to-do|task)s?\s*(?:list)?$",
+    re.I)
+_FREE_RE = re.compile(
+    r"^(?:when\s+am\s+i\s+(?:free|available)|when(?:'s| is)\s+my\s+next\s+free\s+(?:slot|time|hour)|"
+    r"(?:find|get)\s+(?:me\s+)?(?:a\s+|some\s+)?free\s+(?:slot|time)|do i have (?:any )?free time)\b(.*)$", re.I)
+_QUESTION_RE = re.compile(
+    r"^(?:who|what|when|where|why|how|which|is|are|was|were|can|could|does|do|did|should|will|would|"
+    r"tell me|explain|define|describe|give me|suggest|recommend|translate|calculate|convert|say)\b", re.I)
+
+
+def _assistant_command(raw: str, now: datetime | None) -> Intent | None:
+    """Time, briefing, cancel, done and free-time requests."""
+    if _CLOCK_RE.match(raw):
+        return Intent("clock")
+    if _BRIEFING_RE.match(raw):
+        day = None
+        if re.search(r"\btomorrow\b", raw, re.I):
+            day, _ = extract_datetime("tomorrow", now=now)
+        return Intent("briefing", when=day)
+    m = _CANCEL_EVENT_RE.match(raw)
+    if m:
+        when, rest = extract_datetime(f"{m.group(1)} {m.group(2)}", now=now)
+        what = _tidy(re.sub(r"\b(?:my|the|with|on|at)\b", " ", rest, flags=re.I))
+        return Intent("cancel", title=what, when=when)
+    m = _FREE_RE.match(raw)
+    if m:
+        rest = m.group(1)
+        duration, rest = _extract_duration(rest)
+        when, _ = extract_datetime(rest, now=now)
+        return Intent("free", when=when, duration=duration)
+    m = _DONE_RE.match(raw)
+    if m and not _CODE_WORDS_RE.search(raw):
+        title = next(g for g in m.groups() if g)
+        title = re.sub(r"^(?:the|my)\s+", "", _tidy(title), flags=re.I)
+        title = re.sub(r"^(?:todo|to-do|task)\s+", "", title, flags=re.I)
+        title = re.sub(r"\s+(?:todo|to-do|task)$", "", title, flags=re.I)
+        if title and title.lower() not in ("it", "that", "this"):
+            return Intent("done", title=title)
+    return None
+
+
+def looks_like_question(text: str) -> bool:
+    """A general question or chat request (answered by the LLM, not a coding agent)."""
+    return bool(_QUESTION_RE.match(text.strip())) and not _CODE_WORDS_RE.search(text)
+
+
 def parse_rules(text: str, now: datetime | None = None) -> Intent | None:
     """Deterministic parsing for clear phrasings. None when unsure."""
     raw = " ".join(text.split())
     lowered = raw.lower()
+
+    command = _assistant_command(raw, now)
+    if command:
+        return command
 
     if re.match(r"^(what'?s|what is|show( me)?|list)\b.*\b(agenda|schedule|calendar|day|plan)\b", lowered) or \
             re.match(r"^(agenda|my day|brief(ing)?|daily brief(ing)?)\b", lowered):
@@ -197,6 +260,11 @@ def parse_rules(text: str, now: datetime | None = None) -> Intent | None:
     if web:
         return web
 
+    if _TODO_START_RE.match(raw):
+        todo = _parse_todo(raw, now)
+        if todo:
+            return todo
+
     m = re.match(r"^(?:remind me|set (?:a )?reminder|reminder)\b(.*)$", raw, re.I)
     if m:
         body = m.group(1)
@@ -234,19 +302,25 @@ def parse_rules(text: str, now: datetime | None = None) -> Intent | None:
                     f"Call with {title}" if "call" in lowered else f"Appointment with {title}")
         return Intent("schedule", title=title[0].upper() + title[1:], when=when, duration=duration, location=location)
 
-    m = re.match(r"^(?:add\s+)?(?:a\s+)?(?:todo|to-do|task)\s*:?\s+(.+)$", raw, re.I) or \
-        re.match(r"^add\s+(.+?)\s+to\s+(?:my\s+)?(?:todo|to-do|task)?\s*list$", raw, re.I)
-    if m:
-        body = m.group(1)
-        when, rest = extract_datetime(re.sub(r"\b(?:by|due|before)\b", " ", body, flags=re.I), now=now)
-        return Intent("todo", title=_tidy(rest) or _tidy(body), when=when)
+    return _parse_todo(raw, now)
 
-    return None
+
+_TODO_START_RE = re.compile(r"^(?:add\s+)?(?:a\s+)?(?:todo|to-do|task)\b|^add\s+.+\s+to\s+(?:my\s+)?(?:todo|to-do|task)", re.I)
+
+
+def _parse_todo(raw: str, now: datetime | None) -> Intent | None:
+    m = re.match(r"^(?:add\s+)?(?:a\s+)?(?:todo|to-do|task)[\s,:;-]+(.+)$", raw, re.I) or \
+        re.match(r"^add\s+(.+?)\s+to\s+(?:my\s+)?(?:todo|to-do|task)?\s*list$", raw, re.I)
+    if not m:
+        return None
+    body = m.group(1)
+    when, rest = extract_datetime(re.sub(r"\b(?:by|due|before)\b", " ", body, flags=re.I), now=now)
+    return Intent("todo", title=_tidy(rest) or _tidy(body), when=when)
 
 
 _LLM_PROMPT = """You classify a user's request to a personal assistant called Friday.
 Respond with ONLY a JSON object:
-{{"kind": "<todo|remind|schedule|agenda|automate|list_todos|research|web_search|web_open|web_task|agent_task>",
+{{"kind": "<todo|remind|schedule|agenda|automate|list_todos|research|web_search|web_open|web_task|briefing|cancel|done|free|chat|agent_task>",
   "title": "<short title/what, no date words>",
   "when": "<the date/time words exactly as the user wrote them, or empty>",
   "duration": "<duration words like '45 minutes', or empty>",
@@ -260,7 +334,11 @@ appointment/meeting/event; agenda = show plans for a day; automate = do somethin
 recurring schedule; list_todos = show to-dos; research = research a topic on the web and
 write a cited report; web_search = list search results; web_open = open/read a web page;
 web_task = do something on a website (check a price, find information by clicking around,
-fill in a form); agent_task = anything else, e.g. coding or work on files for an AI agent.
+fill in a form); briefing = summary of the user's day; cancel = cancel one of the user's
+appointments (title = which one); done = mark a to-do as finished (title = which one);
+free = find free time in the calendar; chat = a question or conversation Friday can answer
+from general knowledge (facts, explanations, advice, jokes, maths); agent_task = coding or
+work on files and folders for an AI coding agent.
 
 Request: "{text}"
 """
@@ -316,4 +394,6 @@ async def understand(text: str, now: datetime | None = None, use_llm: bool = Tru
             return await parse_with_llm(text, now=now)
         except Exception as exc:
             log.info("LLM intent parsing unavailable: %s", exc)
+    if looks_like_question(text):
+        return Intent("chat", title=text, source="fallback")
     return Intent("agent_task", title=text, source="fallback")

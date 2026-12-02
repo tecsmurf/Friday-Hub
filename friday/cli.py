@@ -242,6 +242,10 @@ from friday.voice.cli import register as _register_voice  # noqa: E402
 
 _register_voice(app)
 
+from friday.jarvis import register as _register_jarvis  # noqa: E402
+
+_register_jarvis(app)
+
 
 def main():
     app()

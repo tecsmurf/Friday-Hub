@@ -90,48 +90,75 @@ def _push_to_talk(conversation, transcriber, typed_only: bool) -> Iterator[str]:
         yield heard
 
 
-def _hands_free(conversation, transcriber, speaker) -> Iterator[str]:
-    """Listen continuously; act on sentences that start with the wake word."""
+def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]:
+    """Listen continuously; act on sentences that start with the wake word.
+
+    While a request runs, the microphone is muted, except when Friday asks
+    a yes/no safety question, which is asked and answered out loud.
+    ``ready`` (optional) is called once the microphone is listening.
+    """
+    import threading
+
     from friday.voice.listen import Microphone
-    from friday.voice.session import split_wake
+    from friday.voice.session import split_wake, voice_confirmer
+    from friday.web.safety import set_confirmer
 
     wake = _wake_word()
     settings = _settings()
     mic = Microphone()
 
-    # Don't let Friday hear its own voice.
+    # Don't let Friday hear its own voice. The lock keeps speech from
+    # several threads (e.g. reminders from the background scheduler) in turn.
     original_say = speaker.say
+    speaking = threading.Lock()
 
     def say_muted(text: str) -> None:
-        mic.muted = True
-        try:
-            original_say(text)
-        finally:
-            mic.flush()
-            mic.muted = False
+        with speaking:
+            was_muted = mic.muted
+            mic.muted = True
+            try:
+                original_say(text)
+            finally:
+                mic.flush()
+                mic.muted = was_muted
 
     speaker.say = say_muted
 
-    with mic:
-        _calibrated(mic, settings)
-        console.print(Text(f'  Listening for "{wake.title()}"... (Ctrl+C to stop)', style="bold bright_blue"))
-        for text in _hear(mic, transcriber, settings, once=False):
-            woke, request = split_wake(text, wake)
-            if not woke:
-                console.print(Text(f"  (heard: {text})", style="dim"))
-                continue
-            if not request:
-                conversation.reply("Yes?")
-                request = next(_hear(mic, transcriber, settings, once=True), "")
-                if not request:
+    def hear_once() -> str:
+        was_muted = mic.muted
+        mic.flush()
+        mic.muted = False
+        try:
+            return next(_hear(mic, transcriber, settings, once=True), "")
+        finally:
+            mic.muted = was_muted
+
+    previous = set_confirmer(voice_confirmer(conversation.reply, hear_once))
+    try:
+        with mic:
+            _calibrated(mic, settings)
+            console.print(Text(f'  Listening for "{wake.title()}"... (Ctrl+C to stop)', style="bold bright_blue"))
+            if ready:
+                ready()
+            for text in _hear(mic, transcriber, settings, once=False):
+                woke, request = split_wake(text, wake)
+                if not woke:
+                    console.print(Text(f"  (heard: {text})", style="dim"))
                     continue
-            mic.muted = True  # ignore the room while Friday works on it
-            try:
-                yield request
-            finally:
-                mic.flush()
-                mic.muted = False
-            console.print(Text(f'  Listening for "{wake.title()}"...', style="dim"))
+                if not request:
+                    conversation.reply("Yes?")
+                    request = next(_hear(mic, transcriber, settings, once=True), "")
+                    if not request:
+                        continue
+                mic.muted = True  # ignore the room while Friday works on it
+                try:
+                    yield request
+                finally:
+                    mic.flush()
+                    mic.muted = False
+                console.print(Text(f'  Listening for "{wake.title()}"...', style="dim"))
+    finally:
+        set_confirmer(previous)
 
 
 @voice_app.callback()

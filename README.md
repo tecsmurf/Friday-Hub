@@ -30,6 +30,35 @@ friday agenda tomorrow
 friday daemon install    # start the background assistant at log-on (Windows)
 ```
 
+### Always on, like Jarvis
+
+```powershell
+# Windows, from the Friday-Hub folder: installs everything and starts Friday at log-on
+powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
+```
+
+After that Friday runs in the background every time you log in. Just say **"Friday, ..."**:
+
+| Say | Friday |
+|---|---|
+| "Friday, good morning" / "brief me" | reads your day: appointments, reminders, todos, next free hour |
+| "Friday, book the dentist tomorrow at 3 p.m." | books it (refuses clashes, also in Google Calendar) and sets a reminder |
+| "Friday, remind me to call Mom at 6" | reminds you at 6, out loud and with a popup |
+| "Friday, add a todo: renew passport" / "mark renew passport as done" | keeps your to-do list |
+| "Friday, cancel my dentist appointment" | asks "Should I cancel Dentist on Thu 15:00?", acts on your yes |
+| "Friday, when am I free tomorrow?" / "what time is it?" | answers |
+| "Friday, research the best budget 4K monitors" | browses real sources, says the summary, saves a cited report |
+| "Friday, go to amazon.in and find the price of a Kindle" | drives a browser; asks out loud before buying, sending or deleting |
+| "Friday, every weekday at 8 a.m. brief me" | sets up a recurring automation |
+| "Friday, who wrote Hamlet?" | answers from the local AI model |
+| "Friday, fix the failing tests in my project" | hands it to a coding agent (Claude Code, Codex, OpenClaw) |
+
+Other ways to run it: `friday start` (in a terminal, so you see what it hears),
+`friday setup` (the same checks and setup without the PowerShell script),
+`friday autostart install | uninstall | status`. Its log is `data/logs/friday.log` in Friday's home folder
+(`friday config` shows where that is). Without a microphone, `friday start` still delivers reminders and runs
+automations.
+
 Under the hood, Friday is also a **terminal orchestrator** for AI coding agents. One CLI
 routes any task to the best available agent — Claude Code, Codex CLI, or OpenClaw —
 using LLM-powered intelligent routing. Every execution is stored in short-term memory,
@@ -343,8 +372,9 @@ meeting to Friday" won't set it off. Say just "Friday" and it answers "Yes?" and
 stops listening while it talks, so it doesn't hear itself. Long answers (research reports,
 coding agent results) are summed up in a sentence or two, with the rest on screen.
 
-Friday still asks before buying, sending, posting or deleting anything; in a voice session
-that question appears in the terminal.
+Friday still asks before buying, sending, posting, deleting or cancelling anything. In
+hands-free mode (`--wake` and `friday start`) it asks out loud and waits for "yes" or "no";
+anything unclear counts as no.
 
 ### Voice settings (`friday.yaml`)
 
@@ -360,7 +390,7 @@ voice:
   tts_engine: auto                # auto | pyttsx3 | system | none
   tts_voice: ""                   # part of a voice name, e.g. "Zira" or "David" on Windows
   tts_rate: 185                   # words per minute
-  speak_notifications: false      # true = the daemon also reads reminders aloud
+  speak_notifications: false      # true = the daemon also reads reminders aloud (`friday start` always does)
 ```
 
 If Friday cuts you off, raise `silence_seconds`. If it doesn't notice you speaking (or

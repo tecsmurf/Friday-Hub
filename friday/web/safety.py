@@ -80,8 +80,27 @@ def allow(question: str) -> bool:
     return True
 
 
+_confirmer: Confirm | None = None
+
+
+def set_confirmer(confirmer: Confirm | None) -> Confirm | None:
+    """Route :func:`ask_user` questions elsewhere (e.g. ask out loud in voice mode).
+
+    Returns the previous confirmer so callers can restore it.
+    """
+    global _confirmer
+    previous, _confirmer = _confirmer, confirmer
+    return previous
+
+
 def ask_user(question: str) -> bool:
-    """Ask on the terminal; refuse when nobody is there to answer."""
+    """Ask the user (by voice when a voice session is running, else on the
+    terminal); refuse when nobody is there to answer."""
+    if _confirmer is not None:
+        try:
+            return bool(_confirmer(question))
+        except Exception:
+            return False
     if not sys.stdin or not sys.stdin.isatty():
         return False
     import typer

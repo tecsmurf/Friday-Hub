@@ -7,6 +7,7 @@ daily briefing, and iCalendar (.ics) export so appointments can be imported
 into Google Calendar, Outlook or Apple Calendar.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,6 +22,10 @@ DEFAULT_DURATION = int(_cfg.get("default_duration_minutes", 30))
 DEFAULT_REMIND_BEFORE = int(_cfg.get("remind_before_minutes", 15))
 WORKDAY_START = str(_cfg.get("workday_start", "09:00"))
 WORKDAY_END = str(_cfg.get("workday_end", "18:00"))
+
+
+_STOP_WORDS = {"the", "a", "an", "my", "with", "to", "for", "on", "at", "of", "and", "appointment", "meeting",
+               "call", "event", "todo", "task"}
 
 
 class SchedulingConflict(Exception):
@@ -181,6 +186,47 @@ class Assistant:
             except Exception as exc:
                 self._warn(f"Cancelled in Friday, but could not remove it from Google Calendar ({exc})")
         return True
+
+    def find_events(self, title: str = "", day: datetime | None = None, now: datetime | None = None) -> list[Event]:
+        """Upcoming Friday appointments matching a spoken description.
+
+        ``title`` is matched loosely (any of its words); ``day`` limits the
+        search to that day, and a time on it (other than the 09:00 default)
+        prefers the appointment starting then. Without a day, the next 60 days.
+        """
+        now = now or datetime.now()
+        if day:
+            start = day.replace(hour=0, minute=0, second=0, microsecond=0)
+            events = self.store.events_between(start, start + timedelta(days=1))
+        else:
+            events = self.store.events_between(now, now + timedelta(days=60))
+        words = [w for w in re.findall(r"\w+", (title or "").lower()) if w not in _STOP_WORDS]
+        if words:
+            def score(e: Event) -> int:
+                text = f"{e.title} {e.location or ''}".lower()
+                return sum(1 for w in words if w in text)
+            best = max((score(e) for e in events), default=0)
+            events = [e for e in events if best and score(e) == best]
+        elif day and (day.hour, day.minute) != (9, 0):
+            at_time = [e for e in events if (e.start.hour, e.start.minute) == (day.hour, day.minute)]
+            events = at_time or events
+        return events
+
+    def find_todos(self, title: str) -> list:
+        """Open todos matching a spoken description (exact title first, then any word)."""
+        todos = self.store.list_todos()
+        wanted = (title or "").lower().strip()
+        exact = [t for t in todos if t.title.lower() == wanted]
+        if exact:
+            return exact
+        words = [w for w in re.findall(r"\w+", wanted) if w not in _STOP_WORDS]
+        if not words:
+            return []
+
+        def score(t) -> int:
+            return sum(1 for w in words if w in t.title.lower())
+        best = max((score(t) for t in todos), default=0)
+        return [t for t in todos if best and score(t) == best]
 
     # ── Todos & reminders ───────────────────────────────────────────
 

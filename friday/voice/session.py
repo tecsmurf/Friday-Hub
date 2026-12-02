@@ -69,6 +69,42 @@ def is_exit(text: str) -> bool:
     return bool(_EXIT_RE.match(clean_command(text)))
 
 
+_YES_RE = re.compile(r"^(?:friday\W+)?(?:yes|yeah|yep|yup|sure|ok(?:ay)?|go ahead|do it|confirm(?:ed)?|please do|"
+                     r"absolutely|of course|affirmative|correct|right)\b", re.I)
+_NO_RE = re.compile(r"^(?:friday\W+)?(?:no|nope|nah|don'?t|do not|stop|cancel|never ?mind|negative|wait|hold on)\b",
+                    re.I)
+
+
+def parse_yes_no(text: str) -> bool | None:
+    """True for a spoken yes, False for a no, None when unclear."""
+    text = clean_command(text or "")
+    if _NO_RE.match(text):
+        return False
+    if _YES_RE.match(text):
+        return True
+    return None
+
+
+def voice_confirmer(reply: Callable[[str], None], hear: Callable[[], str], attempts: int = 2):
+    """A safety confirmer that asks out loud and listens for yes or no.
+
+    Anything other than a clear yes counts as no.
+    """
+    def confirm(question: str) -> bool:
+        reply(f"Should I {question}? Say yes or no.")
+        for attempt in range(attempts):
+            verdict = parse_yes_no(hear())
+            if verdict is not None:
+                reply("Okay." if verdict else "Okay, I won't.")
+                return verdict
+            if attempt + 1 < attempts:
+                reply("Sorry, was that a yes or a no?")
+        reply("I'll take that as a no.")
+        return False
+
+    return confirm
+
+
 # ── Running a request and building the spoken answer ───────────────────
 
 
@@ -116,8 +152,10 @@ def handle(text: str, understand=None, run_intent=None, say: Callable[[str], Non
 
     if intent.kind == "list_todos":
         return _spoken_todos()
-    if intent.kind == "agenda":
+    if intent.kind in ("agenda", "briefing"):
         return to_speech(printed, limit=600)
+    if intent.kind == "chat":
+        return to_speech(printed, limit=500) or "Sorry, I don't have an answer for that."
     return to_speech(printed) or "Done."
 
 
@@ -128,6 +166,7 @@ class Conversation:
     speaker: object
     say_out_loud: bool = True
     handler: Callable[..., str] | None = None  # default: handle()
+    always_on: bool = False  # "goodbye" goes back to waiting instead of ending
 
     def reply(self, message: str) -> None:
         console.print(Text(f"  Friday: {message}", style="bright_cyan"))
@@ -143,6 +182,9 @@ class Conversation:
         if not command:
             return True
         if is_exit(command):
+            if self.always_on:
+                self.reply("Okay. Say Friday when you need me.")
+                return True
             self.reply("Goodbye.")
             return False
         if _CANCEL_RE.match(command):

@@ -61,8 +61,35 @@ def desktop_command() -> list[str] | None:
     return [exe, "--app-name=Friday", "{title}", "{body}"] if exe else None
 
 
+_announcer = None
+
+
+def set_announcer(announcer) -> None:
+    """Speak notifications through ``announcer(title, body)`` (set by ``friday start``).
+
+    While set, every notification is read aloud whatever
+    ``voice.speak_notifications`` says; ``None`` restores the default.
+    """
+    global _announcer
+    _announcer = announcer
+
+
+def spoken_text(title: str, body: str) -> str:
+    """'Friday reminder', 'call mom' -> 'Reminder: call mom'."""
+    label = title.removeprefix("Friday").strip(" :")
+    body = " ".join(line.strip() for line in body.splitlines() if line.strip() and "Report:" not in line)
+    return f"{label[:1].upper()}{label[1:]}: {body}" if label else body
+
+
 def _speak(title: str, body: str) -> None:
-    """Read the notification aloud when ``voice.speak_notifications`` is on."""
+    """Read the notification aloud (always under ``friday start``, else when
+    ``voice.speak_notifications`` is on)."""
+    if _announcer is not None:
+        try:
+            _announcer(title, body)
+        except Exception as exc:
+            log.info("Announcing the notification failed: %s", exc)
+        return
     from friday.config import config
 
     if not (config.get("voice", {}) or {}).get("speak_notifications"):
@@ -70,8 +97,7 @@ def _speak(title: str, body: str) -> None:
     try:
         from friday.voice.speech import get_speaker
 
-        label = title.removeprefix("Friday").strip(" :")
-        get_speaker().say(f"{label[:1].upper()}{label[1:]}: {body}" if label else body)
+        get_speaker().say(spoken_text(title, body))
     except Exception as exc:
         log.info("Speaking the notification failed: %s", exc)
 
@@ -80,6 +106,8 @@ def notify(title: str, body: str, desktop: bool = True, log_path: Path | None = 
     """Show a notification. Returns True if a desktop popup was shown."""
     _log_line(title, body, log_path or NOTIFY_LOG)
     if not desktop:
+        if _announcer is not None:  # `friday start --no-popups` still speaks
+            _speak(title, body)
         return False
     shown = _popup(title, body)
     _speak(title, body)

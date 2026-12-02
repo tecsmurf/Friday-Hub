@@ -51,6 +51,10 @@ jobs:
           friday web routine list
           friday voice --help
           friday voice status
+          friday start --help
+          friday setup --help
+          friday autostart --help
+          friday autostart status
 
   package:
     runs-on: ubuntu-latest

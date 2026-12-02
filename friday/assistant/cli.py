@@ -142,6 +142,122 @@ def show_todos(include_done=False):
     console.print(table)
 
 
+# ── Spoken-style requests: time, briefing, cancel, done, free, chat ────
+
+
+def _greeting(now: datetime | None = None) -> str:
+    hour = (now or datetime.now()).hour
+    return "Good morning" if hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
+
+
+def show_clock(now: datetime | None = None):
+    now = now or datetime.now()
+    console.print(Text(f"  It's {now:%H:%M} on {now:%A} {now.day} {now:%B %Y}."))
+
+
+def show_briefing(day: datetime | None = None):
+    console.print(Text(f"  {_greeting()}.", style="bold"))
+    show_agenda(day)
+
+
+def _confirm(question: str) -> bool:
+    from friday.web.safety import ask_user
+
+    return ask_user(question)
+
+
+def do_cancel_matching(description: str, day: datetime | None = None):
+    """Cancel the appointment the user described (asks first)."""
+    assistant = _assistant()
+    matches = assistant.find_events(description, day)
+    if not matches:
+        what = f" '{description}'" if description else ""
+        when = f" on {day:%A %d %B}" if day else ""
+        _fail(f"I couldn't find an upcoming appointment{what}{when}.")
+    if len(matches) > 1:
+        names = "; ".join(f"{e.title} {format_when(e.start)}" for e in matches[:4])
+        _fail(f"Which one? I found {len(matches)}: {names}. Say the name or the day.")
+    event = matches[0]
+    if not _confirm(f"cancel {event.title} on {format_when(event.start)}"):
+        show_info(f"Okay, I kept {event.title}.")
+        return
+    if not assistant.cancel(event.id):
+        _fail(f"{event.title} was already cancelled.")
+    _ok(f"Cancelled {event.title} ({format_when(event.start)}).")
+    _show_warnings(assistant)
+
+
+def do_complete_matching(description: str):
+    """Tick off the todo the user described."""
+    assistant = _assistant()
+    matches = assistant.find_todos(description)
+    if not matches:
+        _fail(f"I couldn't find a todo matching '{description}'.")
+    if len(matches) > 1:
+        names = "; ".join(t.title for t in matches[:4])
+        _fail(f"Which one? I found {len(matches)}: {names}.")
+    todo = matches[0]
+    assistant.store.complete_todo(todo.id)
+    left = len(assistant.store.list_todos())
+    _ok(f"Marked '{todo.title}' as done. {left or 'No'} todo{'' if left == 1 else 's'} left.")
+
+
+def show_free(day: datetime | None = None, minutes: int | None = None):
+    assistant = _assistant()
+    now = datetime.now()
+    after = None
+    if day and day.date() > now.date():
+        after = day.replace(hour=0, minute=0, second=0, microsecond=0)
+    need = minutes or 60
+    slot = assistant.find_free_slot(need, after=after)
+    _show_warnings(assistant)
+    if not slot:
+        _fail("I couldn't find a free slot in working hours in the next two weeks.")
+    length = f"{need // 60} hour{'s' if need >= 120 else ''}" if need % 60 == 0 else f"{need} minutes"
+    _ok(f"You're free for {length} from {format_when(slot)}.")
+
+
+_CHAT_SYSTEM = (
+    "You are Friday, a helpful, witty personal assistant like J.A.R.V.I.S. Answer in at most three short "
+    "sentences that sound natural when read aloud: no markdown, lists, links or code. If the question needs "
+    "live information you don't have (news, weather, prices, scores), say so briefly and suggest asking you "
+    "to search or research it. Today is {today}."
+)
+
+
+async def chat_answer(text: str) -> str:
+    """A short spoken-style answer from the LLM (Ollama, then OpenRouter)."""
+    from friday.models import router as model_router
+
+    response = await model_router.chat(
+        messages=[{"role": "system", "content": _CHAT_SYSTEM.format(today=f"{datetime.now():%A %d %B %Y, %H:%M}")},
+                  {"role": "user", "content": text}],
+        role="fast", max_tokens=300,
+    )
+    import re
+
+    answer = re.sub(r"<think>.*?</think>", "", response["content"] or "", flags=re.S).strip()
+    if not answer:
+        raise ValueError("empty answer")
+    return answer
+
+
+def do_chat(text: str):
+    """Answer a question; hand it to a coding agent when no LLM is reachable."""
+    try:
+        with console.status("[bright_blue]Thinking...[/]", spinner="dots"):
+            answer = asyncio.run(chat_answer(text))
+    except Exception as exc:
+        import logging
+
+        logging.getLogger(__name__).info("Chat model unavailable (%s); asking an agent instead", exc)
+        from friday.cli import run as run_task
+
+        run_task(task=[f"Answer briefly, in plain sentences: {text}"], agent=None)
+        return
+    console.print(Text(f"  {answer}"))
+
+
 # ── ask ────────────────────────────────────────────────────────────────
 
 
@@ -181,6 +297,20 @@ def run_intent(intent, text: str) -> None:
         show_agenda(intent.when)
     elif intent.kind == "list_todos":
         show_todos()
+    elif intent.kind == "briefing":
+        show_briefing(intent.when)
+    elif intent.kind == "clock":
+        show_clock()
+    elif intent.kind == "cancel":
+        if not intent.title and not intent.when:
+            _fail("Which appointment should I cancel?", code=2)
+        do_cancel_matching(intent.title, intent.when)
+    elif intent.kind == "done":
+        do_complete_matching(intent.title)
+    elif intent.kind == "free":
+        show_free(intent.when, intent.duration)
+    elif intent.kind == "chat":
+        do_chat(text)
     elif intent.kind == "automate":
         if not intent.repeat:
             _fail("How often? e.g. \"every weekday at 8am brief me\"", code=2)
