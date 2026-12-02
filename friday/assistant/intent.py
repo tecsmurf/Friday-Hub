@@ -29,7 +29,7 @@ KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "rese
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
          "remind_on_start", "list_reminders", "cancel_reminder", "next_event", "reschedule", "list_add", "list_show",
-         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion")
+         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -352,6 +352,11 @@ def _assistant_command(raw: str, now: datetime | None) -> Intent | None:
     quick = parse_quick(raw)
     if quick:
         return Intent("quick", action=quick.kind, extra={"quick": quick})
+    from friday.assistant.money import parse_money
+
+    spend = parse_money(raw)
+    if spend:
+        return Intent("expense", action=spend[0], extra=spend[1])
     if re.match(r"^(?:help|what can you do|what are you able to do|what do you do|how can you help(?: me)?|"
                 r"what can i (?:ask|say)(?: you)?|list (?:your )?(?:skills|commands|features))$", raw, re.I):
         return Intent("help")

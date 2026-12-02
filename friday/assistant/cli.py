@@ -426,7 +426,7 @@ HELP_TEXT = (
     "I can open apps, files and websites, play music, check the weather and news, and remember things you tell me. "
     "I can send WhatsApps and emails after you say yes, research topics on the web, and hand coding to an AI agent. "
     "I can announce calls and take messages, look at your screen, and run your own shortcuts. "
-    "I also do maths, unit and currency conversions, shopping lists and focus sessions. "
+    "I also do maths, unit and currency conversions, shopping lists, focus sessions and your spending. "
     "Just say Friday, then what you need."
 )
 
@@ -573,6 +573,22 @@ def do_occasion(intent):
                      repeat=f"every year on {before.day} {before.strftime('%B')} at 6pm")
     extras.add_note(f"{label[0].upper() + label[1:]} is on {day.day} {month}".replace("your ", "my ", 1))
     _ok(f"Got it. I'll remind you the evening before and on the day, every year ({day.day} {month}).")
+
+
+def do_expense(intent):
+    from friday.assistant import money
+
+    if intent.action == "add":
+        expense = money.add_expense(intent.extra["amount"], intent.extra["what"])
+        total, _ = money.spent("month")
+        _ok(f"Logged {money.money(expense.amount)} for {expense.what}. {money.money(total)} so far this month.")
+    elif intent.action == "undo":
+        gone = money.undo_last()
+        if not gone:
+            _fail("There's no expense to undo.")
+        _ok(f"Removed {money.money(gone.amount)} for {gone.what}.")
+    else:
+        console.print(Text(f"  {money.report(intent.extra['period'], intent.extra['category'])}"))
 
 
 def show_help():
@@ -816,6 +832,8 @@ def run_intent(intent, text: str) -> None:
         do_quick(intent)
     elif intent.kind == "occasion":
         do_occasion(intent)
+    elif intent.kind == "expense":
+        do_expense(intent)
     elif intent.kind == "remind_on_start":
         from friday.assistant import extras
 

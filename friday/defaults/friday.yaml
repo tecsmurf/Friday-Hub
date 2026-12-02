@@ -99,6 +99,7 @@ assistant:
   location: ""                   # your city for "what's the weather", e.g. Pune
   news_region: IN                # Google News edition: IN, US, GB...
   news_language: en
+  currency: "₹"              # symbol Friday uses when it reads out your spending
   music_service: youtube         # "play lofi music" opens youtube or spotify
   briefing_on_start: true        # `friday start` reads your day once each morning when it comes online
   db_path: ./data/assistant.db
