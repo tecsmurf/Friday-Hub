@@ -271,11 +271,37 @@ def do_chat(text: str):
 
 
 def do_open_app(name: str):
-    from friday.desktop import DesktopError, open_thing
+    from friday.desktop import DesktopError, _launch, find_files, open_thing
 
     try:
         _ok(open_thing(name))
     except DesktopError as exc:
+        files = find_files(name, limit=1)  # "open my resume pdf"
+        if not files:
+            _fail(str(exc))
+        _launch(str(files[0]))
+        _ok(f"Opening {files[0].name}.")
+
+
+def do_pc(intent):
+    from friday import desktop
+
+    try:
+        if intent.kind == "pc_status":
+            console.print(Text(f"  {desktop.computer_status()}"))
+        elif intent.kind == "find_file":
+            with console.status("[bright_blue]Looking through your files...[/]"):
+                files = desktop.find_files(intent.title)
+            if not files:
+                _fail(f"I couldn't find {intent.title} in your Desktop, Documents or Downloads (add more folders under "
+                      "desktop: search_dirs).")
+            console.print(Text(f"  Found {len(files)}: " + "; ".join(f.name for f in files) + ". Opening the newest."))
+            desktop._launch(str(files[0]))
+            console.print(Text(f"  {files[0]}", style="dim"))
+        elif intent.kind == "screen":
+            with console.status("[bright_blue]Looking at your screen...[/]"):
+                console.print(Text(f"  {asyncio.run(desktop.describe_screen(intent.title))}"))
+    except desktop.DesktopError as exc:
         _fail(str(exc))
 
 
@@ -601,6 +627,8 @@ def run_intent(intent, text: str) -> None:
         _ok(f"Deleted the shortcut {intent.title}.")
     elif intent.kind == "plan_day":
         do_plan_day()
+    elif intent.kind in ("find_file", "pc_status", "screen"):
+        do_pc(intent)
     elif intent.kind == "message":
         do_message(intent, text)
     elif intent.kind == "clipboard":

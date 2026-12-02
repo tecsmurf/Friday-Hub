@@ -27,7 +27,7 @@ log = logging.getLogger(__name__)
 KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
          "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system", "call",
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
-         "shortcut", "shortcut_add", "shortcut_delete", "plan_day")
+         "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -327,8 +327,27 @@ _PROJECT_SUFFIX_RE = re.compile(r"^(.+?)\s+(?:in|on|for)\s+(?:my\s+|the\s+)?(.+?
                                 re.I)
 
 
+_FIND_FILE_RE = re.compile(r"^(?:find|locate|where(?:'s| is)|show me|get me)\s+(?:my|the)\s+(?:latest\s+|last\s+|newest\s+)?"
+                           r"(.+?)(?:\s+(?:file|files|document))?$", re.I)
+_STATUS_RE = re.compile(r"^(?:how(?:'s| is) (?:my |the )?(?:battery|computer|pc|laptop|system)|"
+                        r"(?:battery|computer|pc|laptop|system) (?:status|level|health)|how much (?:battery|disk space|"
+                        r"space|storage)(?: (?:is left|do i have|left))?|(?:check )?(?:my )?(?:battery|disk space|storage))$",
+                        re.I)
+_SCREEN_RE = re.compile(r"^(?:what(?:'s| is) on (?:my|the) screen|(?:read|describe|summari[sz]e|explain) (?:my|the|this) "
+                        r"screen|look at (?:my|the) screen(?: and)?|what does (?:this|the) (?:error|message|window|popup) "
+                        r"say|(?:read|explain) (?:this|the) (?:error|message|window|popup))(.*)$", re.I)
+
+
 def _computer_command(raw: str, now: datetime | None) -> Intent | None:
     """Tickets, opening apps/folders/sites, system controls, coding in a named project."""
+    m = _SCREEN_RE.match(raw)
+    if m:
+        return Intent("screen", title=raw)
+    if _STATUS_RE.match(raw):
+        return Intent("pc_status")
+    m = _FIND_FILE_RE.match(raw)
+    if m and not _CODE_WORDS_RE.search(m.group(1)) or m and re.search(r"\b(file|pdf|document|photo|video)s?\b", raw, re.I):
+        return Intent("find_file", title=m.group(1).strip())
     for pattern, action in _CALL_RES:
         if pattern.match(raw):
             return Intent("call", action=action)

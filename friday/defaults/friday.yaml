@@ -10,6 +10,8 @@ models:
     temperature: 0.3
     max_tokens: 4096
 
+  vision:                        # "what's on my screen": a local Ollama vision model (screenshots stay on your PC)
+    ollama: ${OLLAMA_VISION_MODEL:-qwen2.5vl:3b}
   fast:
     ollama: ${OLLAMA_FAST_MODEL:-qwen2.5-coder:3b}
     openrouter: ${OPENROUTER_FAST_MODEL:-qwen/qwen-2.5-coder-32b-instruct}
@@ -162,6 +164,7 @@ desktop:
   folders: {}                    # spoken name -> folder, e.g. {"college": "D:/College"}
   projects: {}                   # spoken name -> code folder, e.g. {"friday hub": "C:/code/Friday-Hub"}
   code_dirs: []                  # folders holding your projects; each subfolder becomes a project name
+  search_dirs: []                # where "find my resume pdf" looks; [] = Desktop, Documents, Downloads, Pictures...
 
 voice:
   # Speech recognition (offline, faster-whisper). Bigger = more accurate, slower:

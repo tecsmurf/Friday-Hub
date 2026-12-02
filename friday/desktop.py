@@ -238,3 +238,167 @@ def find_project(name: str) -> str | None:
         if key.replace(" ", "").replace("-", "").replace("_", "") == squashed:
             return path
     return None
+
+
+# ── Finding files ──────────────────────────────────────────────────────
+
+_SKIP_DIRS = {"node_modules", ".git", "__pycache__", ".venv", "venv", "AppData", "Library", ".cache", "site-packages"}
+_KIND_EXT = {
+    "pdf": {".pdf"}, "document": {".pdf", ".doc", ".docx", ".odt", ".txt", ".md"}, "doc": {".doc", ".docx"},
+    "word": {".doc", ".docx"}, "excel": {".xls", ".xlsx", ".csv"}, "spreadsheet": {".xls", ".xlsx", ".csv", ".ods"},
+    "presentation": {".ppt", ".pptx", ".key"}, "powerpoint": {".ppt", ".pptx"}, "slides": {".ppt", ".pptx"},
+    "photo": {".jpg", ".jpeg", ".png", ".heic"}, "picture": {".jpg", ".jpeg", ".png", ".heic"},
+    "image": {".jpg", ".jpeg", ".png", ".gif", ".webp"}, "video": {".mp4", ".mkv", ".mov", ".avi"},
+    "song": {".mp3", ".m4a", ".wav", ".flac"}, "music": {".mp3", ".m4a", ".wav", ".flac"},
+}
+
+
+def search_roots() -> list[Path]:
+    roots = [Path(str(p)).expanduser() for p in (_config().get("search_dirs") or [])]
+    if not roots:
+        home = Path.home()
+        roots = [home / d for d in ("Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "OneDrive")]
+    return [r for r in roots if r.is_dir()]
+
+
+def find_files(query: str, roots: list[Path] | None = None, limit: int = 5, max_seen: int = 60_000) -> list[Path]:
+    """Files whose names contain the words of ``query`` ("my resume pdf"), newest first."""
+    words = [w for w in re.findall(r"\w+", query.lower()) if w not in ("my", "the", "a", "file", "files", "called",
+                                                                      "named", "latest", "last")]
+    exts: set[str] = set()
+    for w in list(words):
+        if w in _KIND_EXT:
+            exts |= _KIND_EXT[w]
+            words.remove(w)
+    if not words and not exts:
+        return []
+    found: list[tuple[float, Path]] = []
+    seen = 0
+    for root in roots or search_roots():
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames[:] = [d for d in dirnames if d not in _SKIP_DIRS and not d.startswith(".")]
+            for name in filenames:
+                seen += 1
+                lower = name.lower()
+                if exts and Path(lower).suffix not in exts:
+                    continue
+                if all(w in lower for w in words):
+                    path = Path(dirpath) / name
+                    try:
+                        found.append((path.stat().st_mtime, path))
+                    except OSError:
+                        continue
+            if seen > max_seen:
+                break
+    return [p for _, p in sorted(found, reverse=True)[:limit]]
+
+
+# ── Computer status ────────────────────────────────────────────────────
+
+_PS_BATTERY = ("$b = Get-CimInstance Win32_Battery | Select-Object -First 1; "
+               "if ($b) { \"$($b.EstimatedChargeRemaining)|$($b.BatteryStatus)\" }")
+
+
+def computer_status() -> str:
+    """Battery, disk space and memory in one spoken sentence."""
+    parts = []
+    if sys.platform == "win32":
+        exe = shutil.which("powershell") or "powershell"
+        out = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", _PS_BATTERY], capture_output=True,
+                             text=True, timeout=20).stdout.strip()
+        if "|" in out:
+            charge, state = out.split("|", 1)
+            charging = state.strip() in ("2", "6", "7", "8", "9")
+            parts.append(f"Battery is at {charge}%{' and charging' if charging else ''}")
+    else:
+        for bat in Path("/sys/class/power_supply").glob("BAT*"):
+            try:
+                charge = (bat / "capacity").read_text().strip()
+                status = (bat / "status").read_text().strip().lower()
+                parts.append(f"Battery is at {charge}%{' and charging' if status == 'charging' else ''}")
+            except OSError:
+                pass
+            break
+    disk = shutil.disk_usage(Path.home().anchor or "/")
+    parts.append(f"{disk.free / 1e9:.0f} gigabytes free on your main drive")
+    try:
+        import psutil  # optional
+
+        mem = psutil.virtual_memory()
+        parts.append(f"memory {mem.percent:.0f}% used")
+    except Exception:
+        pass
+    text = ", ".join(parts)
+    return text[:1].upper() + text[1:] + "."
+
+
+# ── Looking at the screen ──────────────────────────────────────────────
+
+
+def screenshot_png() -> bytes:
+    """The whole screen as PNG bytes."""
+    try:
+        from PIL import ImageGrab
+
+        import io
+
+        buf = io.BytesIO()
+        ImageGrab.grab(all_screens=True).save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception as exc:
+        if sys.platform != "win32":
+            raise DesktopError(f"Couldn't capture the screen ({exc}). Install Pillow: pip install pillow") from exc
+    import tempfile
+
+    path = Path(tempfile.mkstemp(suffix=".png")[1])
+    script = ("Add-Type -AssemblyName System.Windows.Forms, System.Drawing; "
+              "$b = [System.Windows.Forms.SystemInformation]::VirtualScreen; "
+              "$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height; "
+              "$g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size); "
+              "$bmp.Save($env:SHOT, [System.Drawing.Imaging.ImageFormat]::Png)")
+    try:
+        subprocess.run([shutil.which("powershell") or "powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                       env={**os.environ, "SHOT": str(path)}, check=True, timeout=30, capture_output=True)
+        return path.read_bytes()
+    finally:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def vision_model() -> str:
+    from friday.config import config
+
+    return str(((config.get("models", {}) or {}).get("vision", {}) or {}).get("ollama") or "qwen2.5vl:3b")
+
+
+async def describe_screen(question: str, png: bytes | None = None, client=None) -> str:
+    """Ask the local vision model about the screen (Ollama, images stay on this PC)."""
+    import base64
+
+    import httpx
+
+    from friday.models import ollama_client
+
+    png = png if png is not None else screenshot_png()
+    payload = {
+        "model": vision_model(), "stream": False,
+        "messages": [{"role": "user", "images": [base64.b64encode(png).decode()],
+                      "content": f"This is a screenshot of the user's computer screen. {question} "
+                                 "Answer in at most four short sentences that sound natural read aloud."}],
+    }
+    owns = client is None
+    client = client or httpx.AsyncClient(timeout=180)
+    try:
+        response = await client.post(f"{ollama_client.get_host()}/api/chat", json=payload)
+    except httpx.HTTPError as exc:
+        raise DesktopError("Looking at the screen needs Ollama running with a vision model "
+                           f"(ollama pull {vision_model()}).") from exc
+    finally:
+        if owns:
+            await client.aclose()
+    if response.status_code == 404:
+        raise DesktopError(f"The vision model isn't installed. Run: ollama pull {vision_model()}")
+    response.raise_for_status()
+    return ((response.json().get("message") or {}).get("content") or "").strip() or "I couldn't make it out."
