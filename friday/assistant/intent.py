@@ -28,7 +28,8 @@ KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "rese
          "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system", "call",
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
-         "remind_on_start")
+         "remind_on_start", "list_reminders", "cancel_reminder", "next_event", "reschedule", "list_add", "list_show",
+         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -181,7 +182,7 @@ _WEATHER_RE = re.compile(
 _NEWS_RE = re.compile(
     r"^(?:(?:what'?s|what is|tell me|give me|read me|read|show me|any|get)\s+)?(?:the\s+)?(?:latest\s+|top\s+|today'?s\s+)?"
     r"(?:news|headlines)(?:\s+(?:about|on|for|in)\s+(.+?))?(?:\s+today)?$", re.I)
-_NOTE_ADD_RE = re.compile(r"^(?:remember|note|make a note|take a note|save a note|write down)\s*(?:that|of|:)?\s+(.+)$",
+_NOTE_ADD_RE = re.compile(r"^(?:remember|note down|note|make a note|take a note|save a note|write down)\s*(?:that|of|:)?\s+(.+)$",
                           re.I)
 _NOTE_FIND_RE = re.compile(
     r"^(?:what do you (?:remember|know) about|what did i (?:tell|say to) you about|do you remember|"
@@ -249,8 +250,89 @@ def _everyday_command(raw: str, now: datetime | None) -> Intent | None:
     return None
 
 
+_LIST_NAME = r"(?P<list>[a-z][\w -]*?)\s+list"
+_SMALLTALK = [
+    (re.compile(r"^(?:thanks?|thank you|cheers|great|awesome|perfect|nice)(?: (?:so much|a lot|friday|buddy))*$", re.I),
+     "You're welcome."),
+    (re.compile(r"^(?:hi|hello|hey|yo|good (?:afternoon|evening))(?: friday)?$", re.I), "Hi. What can I do for you?"),
+    (re.compile(r"^how are you(?: doing| today)?(?: friday)?$", re.I), "All systems running. How can I help?"),
+    (re.compile(r"^(?:i'?m |i am )(?:leaving|heading out|going out)(?: now)?$", re.I), "Okay. See you later."),
+    (re.compile(r"^(?:are you there|you there|can you hear me)$", re.I), "I'm here."),
+]
+
+
+def _more_commands(raw: str, now: datetime | None) -> Intent | None:
+    """Lists, reminders management, next appointment, rescheduling, calls, power and small talk."""
+    for pattern, answer in _SMALLTALK:
+        if pattern.match(raw):
+            return Intent("smalltalk", title=answer)
+    if re.match(r"^start my day$|^good morning friday$", raw, re.I):
+        return Intent("briefing")
+    if re.match(r"^(?:show|list|read|what are)(?: me)? (?:all )?(?:my )?(?:upcoming |pending )?reminders$|"
+                r"^what reminders do i have$|^(?:my )?reminders$", raw, re.I):
+        return Intent("list_reminders")
+    m = re.match(r"^(?:cancel|delete|remove|stop)\s+(?:my\s+|the\s+)?reminders?\s+(?:to|about|for|called)\s+(.+)$",
+                 raw, re.I)
+    if m:
+        return Intent("cancel_reminder", title=m.group(1).strip())
+    m = re.match(r"^(?:what(?:'s| is)|when(?:'s| is))\s+(?:my\s+)?next\s+(?:meeting|appointment|event|call)$|"
+                 r"^when(?:'s| is)\s+(?:my|the)\s+(.+?)(?:\s+(?:appointment|meeting|call|event))?$", raw, re.I)
+    if m and not re.search(r"\bfree\b", raw, re.I):
+        return Intent("next_event", title=(m.group(1) or "").strip())
+    m = re.match(r"^(?:move|reschedule|shift|push|change)\s+(?:my\s+|the\s+)?(.+?)\s+(?:appointment|meeting|call|event)?"
+                 r"\s*to\s+(.+)$", raw, re.I)
+    if m:
+        when, _ = extract_datetime(m.group(2), now=now)
+        if when:
+            return Intent("reschedule", title=_tidy(re.sub(r"\b(?:appointment|meeting)\b", "", m.group(1))), when=when)
+    m = re.match(rf"^(?:add|put)\s+(?P<items>.+?)\s+(?:to|on)\s+(?:my|the)\s+{_LIST_NAME}$", raw, re.I)
+    if m and m.group("list").lower() not in ("todo", "to-do", "to do", "task"):
+        return Intent("list_add", title=m.group("list").lower(), extra={"items": _split_items(m.group("items"))})
+    m = re.match(rf"^(?:what(?:'s| is) on|read|show|show me|read me)\s+(?:my|the)\s+{_LIST_NAME}$", raw, re.I)
+    if m and m.group("list").lower() not in ("todo", "to-do", "to do", "task"):
+        return Intent("list_show", title=m.group("list").lower())
+    m = re.match(rf"^(?:remove|delete|take|cross off|tick off)\s+(?P<items>.+?)\s+(?:from|off)\s+(?:my|the)\s+{_LIST_NAME}$",
+                 raw, re.I)
+    if m and m.group("list").lower() not in ("todo", "to-do", "to do", "task"):
+        return Intent("list_remove", title=m.group("list").lower(), extra={"items": _split_items(m.group("items"))})
+    m = re.match(rf"^(?:clear|empty|delete)\s+(?:my|the)\s+{_LIST_NAME}$", raw, re.I)
+    if m:
+        return Intent("list_clear", title=m.group("list").lower())
+    m = re.match(r"^(?:call|ring|dial|phone)\s+(?!me\b)(.+?)(?:\s+(?:on|from) (?:my )?(?:phone|mobile))?$", raw, re.I)
+    if m and not re.search(r"\b(meeting|appointment|with|at|tomorrow|today|function|api|method)\b", m.group(1), re.I):
+        return Intent("dial", title=re.sub(r"^my\s+", "", m.group(1).strip(), flags=re.I))
+    if re.match(r"^(?:cancel|abort|stop)\s+(?:the\s+)?(?:shut ?down|restart)$|^don'?t shut ?down$", raw, re.I):
+        return Intent("power", action="cancel")
+    m = re.match(r"^(?:shut ?down|turn off|power off|switch off|restart|reboot|sleep|hibernate)"
+                 r"(?:\s+(?:my|the|this))?(?:\s+(?:computer|pc|laptop|system))?$", raw, re.I)
+    if m:
+        verb = raw.lower()
+        action = "restart" if re.search(r"restart|reboot", verb) else "sleep" if re.search(r"sleep|hibernate", verb) \
+            else "shutdown"
+        return Intent("power", action=action)
+    m = re.match(r"^(?:close|quit|exit|kill)\s+(?:the\s+|my\s+)?(.+?)(?:\s+app)?$", raw, re.I)
+    if m and not re.search(r"\b(tab|window|door|account|deal|ticket|issue|pr|pull request)\b", m.group(1), re.I):
+        return Intent("close_app", title=m.group(1).strip())
+    m = re.match(r"^(?:set|turn|change)\s+(?:the\s+)?volume\s+(?:to\s+)?(\d{1,3})(?:\s*(?:%|percent))?$", raw, re.I)
+    if m:
+        return Intent("set_volume", duration=min(100, int(m.group(1))))
+    m = re.match(r"^(?:what(?:'s| is)|check)\s+(?:the\s+)?(?:current\s+)?(?:price|rate|score|value)\s+(?:of|for)\s+(.+)$|"
+                 r"^how much is (?:one |a |1 )?(.+?)\s+(?:worth|right now|today|in (?:rupees|dollars|inr|usd))$", raw, re.I)
+    if m:
+        return Intent("web_search", title=(m.group(1) or m.group(2)).strip() + " today")
+    return None
+
+
+def _split_items(text: str) -> list[str]:
+    parts = re.split(r"\s*,\s*(?:and\s+)?|\s+and\s+", text.strip())
+    return [p.strip(" .") for p in parts if p.strip(" .")]
+
+
 def _assistant_command(raw: str, now: datetime | None) -> Intent | None:
     """Time, briefing, cancel, done and free-time requests."""
+    more = _more_commands(raw, now)
+    if more:
+        return more
     if re.match(r"^(?:help|what can you do|what are you able to do|what do you do|how can you help(?: me)?|"
                 r"what can i (?:ask|say)(?: you)?|list (?:your )?(?:skills|commands|features))$", raw, re.I):
         return Intent("help")
@@ -336,7 +418,7 @@ _PROJECT_SUFFIX_RE = re.compile(r"^(.+?)\s+(?:in|on|for)\s+(?:my\s+|the\s+)?(.+?
                                 re.I)
 
 
-_FIND_FILE_RE = re.compile(r"^(?:find|locate|where(?:'s| is)|show me|get me)\s+(?:my|the)\s+(?:latest\s+|last\s+|newest\s+)?"
+_FIND_FILE_RE = re.compile(r"^(?:find|locate|where(?:'s| is))\s+(?:my|the)\s+(?:latest\s+|last\s+|newest\s+)?"
                            r"(.+?)(?:\s+(?:file|files|document))?$", re.I)
 _STATUS_RE = re.compile(r"^(?:how(?:'s| is) (?:my |the )?(?:battery|computer|pc|laptop|system)|"
                         r"(?:battery|computer|pc|laptop|system) (?:status|level|health)|how much (?:battery|disk space|"
@@ -465,7 +547,10 @@ def parse_rules(text: str, now: datetime | None = None) -> Intent | None:
         body = m.group(1)
         repeat = None
         rep = re.search(r"\b(every\s+[\w\s:]+?|daily|hourly|weekdays|weekends)\s*$", body, re.I)
-        if rep:
+        lead = re.match(r"^\s*((?:every|each)\b.+?|daily|hourly|weekdays|weekends)\s+(?:to|that|about)\s+(.+)$", body, re.I)
+        if lead:
+            repeat, body = lead.group(1), lead.group(2)
+        elif rep:
             repeat, body = rep.group(1), body[: rep.start()]
         when, rest = extract_datetime(body, now=now)
         if when is None and repeat is None:

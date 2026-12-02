@@ -147,6 +147,9 @@ profile:
   seat_preference: ""            # flights/buses, e.g. window
   travellers: []                 # others you book for: [{name: ..., age: ..., gender: ...}]
 
+# "Friday, call Mom" dials through Phone Link (asks you first).
+contacts: {}                     # e.g. {"mom": "+91 98765 43210", "office": "+91 20 1234 5678"}
+
 # Phone calls through Phone Link on Windows (`friday calls setup` explains the audio routing).
 calls:
   mode: "off"                    # off | announce (say who's calling) | receptionist (AI takes a message)

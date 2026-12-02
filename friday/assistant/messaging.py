@@ -21,7 +21,7 @@ WHATSAPP = "https://web.whatsapp.com"
 GMAIL = "https://mail.google.com/mail/u/0/#inbox"
 
 _SEND_RE = re.compile(
-    r"^(?:send|write)\s+(?:a\s+)?(?P<app>whatsapp|whats app|message|text|email|mail|e-mail)(?:\s+message)?\s+to\s+"
+    r"^(?:send|write)\s+(?:an?\s+)?(?P<app>whatsapp|whats app|message|text|email|mail|e-mail)(?:\s+message)?\s+to\s+"
     r"(?P<to>.+?)\s+(?:saying|that says|that|telling (?:him|her|them)|to say|:)\s+(?P<body>.+)$|"
     r"^(?P<app2>whatsapp|message|text|email|mail)\s+(?P<to2>.+?)\s+(?:saying|that|to say|:)\s+(?P<body2>.+)$|"
     r"^(?:tell)\s+(?P<to3>.+?)\s+on\s+(?P<app3>whatsapp|email)\s+(?:that\s+)?(?P<body3>.+)$", re.I)

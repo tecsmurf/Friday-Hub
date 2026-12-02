@@ -267,3 +267,58 @@ def take_start_reminders(path: Path | None = None) -> list[str]:
         except OSError:
             pass
     return items
+
+
+# ── Named lists: shopping, packing, groceries... ───────────────────────
+
+LISTS_PATH = ROOT_DIR / "data" / "lists.json"
+
+
+def _lists(path: Path | None = None) -> dict[str, list[str]]:
+    try:
+        data = json.loads((path or LISTS_PATH).read_text(encoding="utf-8"))
+        return {str(k): [str(i) for i in v] for k, v in data.items()} if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_lists(data: dict, path: Path | None = None) -> None:
+    path = path or LISTS_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def list_items(name: str, path: Path | None = None) -> list[str]:
+    return _lists(path).get(name.lower().strip(), [])
+
+
+def list_add(name: str, items: list[str], path: Path | None = None) -> list[str]:
+    data = _lists(path)
+    current = data.setdefault(name.lower().strip(), [])
+    for item in items:
+        if item.lower() not in (i.lower() for i in current):
+            current.append(item)
+    _save_lists(data, path)
+    return current
+
+
+def list_remove(name: str, items: list[str], path: Path | None = None) -> list[str]:
+    """Remove items (loose match); returns what was removed."""
+    data = _lists(path)
+    current = data.get(name.lower().strip(), [])
+    removed = []
+    for item in items:
+        for existing in list(current):
+            if item.lower() == existing.lower() or item.lower() in existing.lower():
+                current.remove(existing)
+                removed.append(existing)
+                break
+    _save_lists(data, path)
+    return removed
+
+
+def list_clear(name: str, path: Path | None = None) -> int:
+    data = _lists(path)
+    count = len(data.pop(name.lower().strip(), []))
+    _save_lists(data, path)
+    return count

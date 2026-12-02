@@ -402,3 +402,75 @@ async def describe_screen(question: str, png: bytes | None = None, client=None) 
         raise DesktopError(f"The vision model isn't installed. Run: ollama pull {vision_model()}")
     response.raise_for_status()
     return ((response.json().get("message") or {}).get("content") or "").strip() or "I couldn't make it out."
+
+
+# ── Phone calls, power, closing apps, exact volume ─────────────────────
+
+
+def contact_number(name: str) -> str | None:
+    from friday.config import config
+
+    contacts = {_norm(str(k)): str(v) for k, v in (config.get("contacts") or {}).items()}
+    spoken = _norm(name)
+    if spoken in contacts:
+        return contacts[spoken]
+    digits = re.sub(r"[^\d+]", "", name)
+    return digits if len(digits.lstrip("+")) >= 6 else None
+
+
+def dial(number: str) -> None:
+    """Start a phone call through the PC's calling app (Phone Link handles tel: links)."""
+    _launch(f"tel:{re.sub(r'[^0-9+*#]', '', number)}")
+
+
+_POWER = {
+    "shutdown": ["shutdown", "/s", "/t", "30"],
+    "restart": ["shutdown", "/r", "/t", "30"],
+    "sleep": ["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"],
+}
+
+
+def power(action: str) -> str:
+    if sys.platform != "win32":
+        raise DesktopError("Power controls work on Windows only for now.")
+    subprocess.run(_POWER[action], check=False)
+    return {"shutdown": "Shutting down in 30 seconds. Say cancel shutdown to stop it.",
+            "restart": "Restarting in 30 seconds. Say cancel shutdown to stop it.", "sleep": "Going to sleep."}[action]
+
+
+def cancel_shutdown() -> str:
+    if sys.platform == "win32":
+        subprocess.run(["shutdown", "/a"], check=False)
+    return "Cancelled."
+
+
+_PROCESS_NAMES = {"vs code": "Code.exe", "vscode": "Code.exe", "code": "Code.exe", "chrome": "chrome.exe",
+                  "google chrome": "chrome.exe", "edge": "msedge.exe", "microsoft edge": "msedge.exe",
+                  "word": "WINWORD.EXE", "excel": "EXCEL.EXE", "powerpoint": "POWERPNT.EXE", "notepad": "notepad.exe",
+                  "spotify": "Spotify.exe", "teams": "ms-teams.exe", "whatsapp": "WhatsApp.exe",
+                  "discord": "Discord.exe", "zoom": "Zoom.exe", "firefox": "firefox.exe", "calculator":
+                  "CalculatorApp.exe", "steam": "steam.exe", "outlook": "OUTLOOK.EXE"}
+
+
+def close_app(name: str) -> str:
+    """Ask an app to close (like clicking X: it can still ask to save your work)."""
+    if sys.platform != "win32":
+        raise DesktopError("Closing apps works on Windows only for now.")
+    spoken = _norm(name)
+    exe = _PROCESS_NAMES.get(spoken) or (spoken.replace(" ", "") + ".exe")
+    result = subprocess.run(["taskkill", "/IM", exe], capture_output=True, text=True)
+    if result.returncode != 0:
+        raise DesktopError(f"{name} doesn't seem to be running.")
+    return f"Closing {spoken}."
+
+
+def set_volume(percent: int) -> str:
+    if sys.platform != "win32":
+        raise DesktopError("Volume control works on Windows only for now.")
+    exe = shutil.which("powershell") or "powershell"
+    # Each volume key is 2%: go to zero, then up to the level.
+    script = ("$w = New-Object -ComObject WScript.Shell; 1..50 | ForEach-Object { $w.SendKeys([char]174) }; "
+              f"if ({percent // 2} -gt 0) {{ 1..{max(1, percent // 2)} | ForEach-Object {{ $w.SendKeys([char]175) }} }}")
+    subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, timeout=30,
+                   check=False)
+    return f"Volume set to {percent - percent % 2}%."

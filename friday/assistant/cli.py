@@ -234,12 +234,23 @@ _CHAT_SYSTEM = (
 )
 
 
+def _notes_context(text: str) -> str:
+    """Things the user asked Friday to remember that may answer the question."""
+    from friday.assistant import extras
+
+    notes = extras.find_notes(text) if any(len(w) > 3 for w in text.split()) else []
+    if not notes or len(notes) == len(extras.all_notes()) and len(notes) > 3:
+        return ""
+    return "\nThings the user asked you to remember (use them if relevant): " + "; ".join(n.text for n in notes)
+
+
 async def chat_answer(text: str) -> str:
     """A short spoken-style answer from the LLM (Ollama, then OpenRouter)."""
     from friday.models import router as model_router
 
     response = await model_router.chat(
-        messages=[{"role": "system", "content": _CHAT_SYSTEM.format(today=f"{datetime.now():%A %d %B %Y, %H:%M}")},
+        messages=[{"role": "system", "content": _CHAT_SYSTEM.format(today=f"{datetime.now():%A %d %B %Y, %H:%M}")
+                   + _notes_context(text)},
                   {"role": "user", "content": text}],
         role="fast", max_tokens=300,
     )
@@ -259,6 +270,13 @@ def do_chat(text: str):
     except Exception as exc:
         import logging
 
+        from friday.assistant import extras
+
+        notes = extras.find_notes(text)
+        words = [w for w in text.lower().split() if len(w) > 3]
+        if notes and words and sum(w.strip("?") in notes[0].text.lower() for w in words) >= 2:
+            console.print(Text(f"  You told me {notes[0].text}."))  # "what's the wifi password" with no model
+            return
         logging.getLogger(__name__).info("Chat model unavailable (%s); asking an agent instead", exc)
         from friday.cli import run as run_task
 
@@ -410,6 +428,106 @@ HELP_TEXT = (
     "I can announce calls and take messages, look at your screen, and run your own shortcuts. "
     "Just say Friday, then what you need."
 )
+
+
+def do_more(intent):
+    """Lists, reminders, next appointment, rescheduling, phone calls, power, apps, volume, small talk."""
+    from friday import desktop
+    from friday.assistant import extras
+
+    kind = intent.kind
+    try:
+        if kind == "smalltalk":
+            console.print(Text(f"  {intent.title}"))
+        elif kind == "list_reminders":
+            reminders = _assistant().store.list_reminders()
+            if not reminders:
+                console.print(Text("  You have no reminders set."))
+            for r in reminders[:8]:
+                console.print(Text(f"  {r.text}, {format_when(r.due)}."))
+        elif kind == "cancel_reminder":
+            store = _assistant().store
+            words = [w for w in intent.title.lower().split() if len(w) > 2]
+            matches = [r for r in store.list_reminders() if any(w in r.text.lower() for w in words)]
+            if not matches:
+                _fail(f"I couldn't find a reminder about {intent.title}.")
+            if len(matches) > 1:
+                _fail("Which one? " + "; ".join(f"{r.text} {format_when(r.due)}" for r in matches[:4]))
+            store.delete_reminder(matches[0].id)
+            _ok(f"Cancelled the reminder to {matches[0].text}.")
+        elif kind == "next_event":
+            assistant = _assistant()
+            events = assistant.find_events(intent.title) if intent.title else \
+                assistant.busy(datetime.now(), datetime.now().replace(year=datetime.now().year + 1))
+            events = [e for e in events if e.end > datetime.now()]
+            if not events:
+                _fail(f"I don't see an upcoming {intent.title + ' ' if intent.title else ''}appointment.")
+            e = events[0]
+            where = f" at {e.location}" if e.location else ""
+            console.print(Text(f"  {e.title} is {format_when(e.start)}{where}."))
+        elif kind == "reschedule":
+            assistant = _assistant()
+            matches = assistant.find_events(intent.title)
+            if not matches:
+                _fail(f"I couldn't find an upcoming {intent.title} appointment.")
+            if len(matches) > 1:
+                _fail("Which one? " + "; ".join(f"{e.title} {format_when(e.start)}" for e in matches[:4]))
+            old = matches[0]
+            if not _confirm(f"move {old.title} from {format_when(old.start)} to {format_when(intent.when)}"):
+                show_info("Okay, I left it.")
+                return
+            minutes = int((old.end - old.start).total_seconds() // 60)
+            from friday.assistant.service import SchedulingConflict
+
+            try:
+                scheduled = assistant.schedule(old.title, intent.when, minutes, old.location)
+            except SchedulingConflict as exc:
+                _fail(str(exc))
+            assistant.cancel(old.id)
+            _ok(f"Moved {old.title} to {format_when(scheduled.event.start)}.")
+            _show_warnings(assistant)
+        elif kind == "list_add":
+            items = extras.list_add(intent.title, intent.extra["items"])
+            _ok(f"Added {', '.join(intent.extra['items'])}. Your {intent.title} list has {len(items)} "
+                f"item{'s' if len(items) != 1 else ''}.")
+        elif kind == "list_show":
+            items = extras.list_items(intent.title)
+            console.print(Text(f"  Your {intent.title} list: {', '.join(items)}." if items else
+                               f"  Your {intent.title} list is empty."))
+        elif kind == "list_remove":
+            removed = extras.list_remove(intent.title, intent.extra["items"])
+            if not removed:
+                _fail(f"That isn't on your {intent.title} list.")
+            _ok(f"Removed {', '.join(removed)}.")
+        elif kind == "list_clear":
+            if not _confirm(f"clear your {intent.title} list"):
+                show_info("Okay, I kept it.")
+                return
+            _ok(f"Cleared {extras.list_clear(intent.title)} items.")
+        elif kind == "dial":
+            number = desktop.contact_number(intent.title)
+            if not number:
+                _fail(f"I don't have a number for {intent.title}. Add it in friday.yaml under contacts:")
+            if not _confirm(f"call {intent.title} ({number})"):
+                show_info("Okay, not calling.")
+                return
+            desktop.dial(number)
+            _ok(f"Calling {intent.title}.")
+        elif kind == "power":
+            if intent.action == "cancel":
+                _ok(desktop.cancel_shutdown())
+                return
+            if intent.action != "sleep" and not _confirm(f"{'restart' if intent.action == 'restart' else 'shut down'} "
+                                                         "the computer"):
+                show_info("Okay.")
+                return
+            _ok(desktop.power(intent.action))
+        elif kind == "close_app":
+            _ok(desktop.close_app(intent.title))
+        elif kind == "set_volume":
+            _ok(desktop.set_volume(intent.duration or 0))
+    except desktop.DesktopError as exc:
+        _fail(str(exc))
 
 
 def show_help():
@@ -644,6 +762,9 @@ def run_intent(intent, text: str) -> None:
         if not shortcuts.delete(intent.title):
             _fail(f"I don't have a shortcut called {intent.title}.")
         _ok(f"Deleted the shortcut {intent.title}.")
+    elif intent.kind in ("smalltalk", "list_reminders", "cancel_reminder", "next_event", "reschedule", "list_add",
+                         "list_show", "list_remove", "list_clear", "dial", "power", "close_app", "set_volume"):
+        do_more(intent)
     elif intent.kind == "help":
         show_help()
     elif intent.kind == "remind_on_start":

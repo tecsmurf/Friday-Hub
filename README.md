@@ -64,6 +64,11 @@ After that Friday runs in the background every time you log in. Just say **"Frid
 | "Friday, how's my battery?" | battery, free disk space and memory |
 | "Friday, what can you do?" | a spoken tour of everything above |
 | "Friday, remind me when I get back to my computer to call the bank" | said when Friday next comes online; it also reads your day once each morning (`assistant.briefing_on_start`) |
+| "Friday, add milk and eggs to my shopping list" / "what's on my shopping list?" | named lists (shopping, packing, groceries...) |
+| "Friday, show my reminders" / "cancel my reminder to stretch" | lists and cancels reminders |
+| "Friday, what's my next meeting?" / "move my dentist appointment to Friday 4pm" | next appointment; reschedules after your yes, still refusing clashes |
+| "Friday, call Mom" | dials a number from `contacts:` in friday.yaml through Phone Link, after your yes |
+| "Friday, close Spotify" / "set the volume to 40" / "shut down the computer" | apps, volume and power (shutdown and restart ask first; "cancel shutdown" stops it) |
 | "Friday, what's on my screen?" / "explain this error" | a local vision model looks at a screenshot (`ollama pull qwen2.5vl:3b`; nothing leaves your PC) |
 | "Friday, book two train tickets from Delhi to Mumbai on Friday" | searches IRCTC in a browser window, fills your details, stops at payment so you pay yourself |
 | "Friday, book 2 tickets for Dune tonight" / "a flight from Bangalore to Goa next Monday" | same for movies, events, flights and buses (sites set in `web.tickets`) |
