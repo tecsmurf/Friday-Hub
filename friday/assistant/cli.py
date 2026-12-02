@@ -865,9 +865,10 @@ def run_intent(intent, text: str) -> None:
         _assistant().remind(text, datetime.now() + timedelta(minutes=minutes))
         _ok(f"Okay, I'll remind you again in {minutes} minutes.")
     elif intent.kind == "recap":
-        from friday.assistant.recap import day_recap
+        from friday.assistant.recap import day_recap, week_recap
 
-        console.print(Text(f"  {day_recap(_assistant().store)}"))
+        recap = week_recap if intent.action == "week" else day_recap
+        console.print(Text(f"  {recap(_assistant().store)}"))
     elif intent.kind == "remind_on_start":
         from friday.assistant import extras
 

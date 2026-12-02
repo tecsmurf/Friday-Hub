@@ -74,7 +74,7 @@ After that Friday runs in the background every time you log in. Just say **"Frid
 | "Friday, Mom's birthday is on 5 March" / "remind me every month on the 1st to pay rent" | yearly birthday and anniversary reminders (the evening before and on the day), monthly repeats |
 | "Friday, I spent 450 on groceries" / "how much did I spend on food this month?" | a private expense diary with automatic categories (`assistant.currency`) |
 | (laptop battery drops to 20%) "Battery is at 20%. Please plug in your charger." | spoken low-battery and fully-charged alerts while `friday start` runs (`assistant.battery_alerts`) |
-| "Friday, what did I get done today?" / "recap my day" | evening recap: finished tasks, appointments, spending, what's still open and tomorrow's first event |
+| "Friday, what did I get done today?" / "how was my week?" | evening recap: finished tasks, appointments, spending, what's still open and tomorrow's first event |
 | (a reminder goes off) "Friday, snooze" / "remind me again in an hour" | brings the last reminder back later |
 | "Friday, repeat that" / "take a screenshot" / "read my clipboard" / "empty the recycle bin" | repeats its last answer, saves a screenshot in Pictures\Screenshots, reads what you copied, empties the bin after your yes |
 | "Friday, brightness to 40" / "turn on dark mode" / "show desktop" / "start a stopwatch" | more PC controls (brightness works on laptop screens) |

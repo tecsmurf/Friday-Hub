@@ -41,3 +41,34 @@ def day_recap(store: AssistantStore, now: datetime | None = None, notes_path: Pa
     lines.append(f"Tomorrow starts with {first[0].title} at {first[0].start:%H:%M}." if first
                  else "Nothing is booked for tomorrow yet.")
     return " ".join(lines)
+
+
+def week_recap(store: AssistantStore, now: datetime | None = None, expenses_path: Path | None = None,
+               habits_path: Path | None = None) -> str:
+    """'How was my week?': since Monday, plus a look at the week ahead."""
+    from friday.assistant import habits, money
+
+    now = now or datetime.now()
+    start = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+    lines = []
+    done = [t.title for t in store.list_todos(include_done=True) if t.done_at and start <= t.done_at <= now]
+    lines.append(f"This week you finished {len(done)} task{'s' if len(done) != 1 else ''}"
+                 + (f", including {_join(done[:3])}." if done else "."))
+    events = [e for e in store.events_between(start, now) if e.start <= now]
+    if events:
+        lines.append(f"You had {len(events)} appointment{'s' if len(events) != 1 else ''}.")
+    total, by = money.spent("week", path=expenses_path, now=now)
+    if total:
+        top = max(by.items(), key=lambda kv: kv[1])[0]
+        lines.append(f"You spent {money.money(total)}, mostly on {top}.")
+    tracked = habits._load(habits_path)
+    if tracked:
+        lines.append("Habits: " + habits.summary(now.date(), habits_path))
+    left = store.list_todos()
+    if left:
+        lines.append(f"{len(left)} todo{'s are' if len(left) != 1 else ' is'} still open.")
+    next_start = start + timedelta(days=7)
+    ahead = store.events_between(next_start, next_start + timedelta(days=7))
+    lines.append(f"Next week you have {len(ahead)} appointment{'s' if len(ahead) != 1 else ''}"
+                 + (f", starting with {ahead[0].title} on {ahead[0].start:%A}." if ahead else "."))
+    return " ".join(lines)

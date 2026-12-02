@@ -289,6 +289,9 @@ def _more_commands(raw: str, now: datetime | None) -> Intent | None:
                 r"(?:recap|summary|review) (?:of )?(?:my |the )?day|recap(?: my day)?|end of (?:the )?day (?:summary|"
                 r"recap|review)|(?:my )?day in review)$", raw, re.I):
         return Intent("recap")
+    if re.match(r"^(?:how was my week|(?:give me (?:a |my )?)?(?:weekly|week) (?:review|recap|summary)|"
+                r"(?:recap|review|summari[sz]e) (?:my |the |this )?week)$", raw, re.I):
+        return Intent("recap", action="week")
     m = re.match(r"^(?:set|change|turn)\s+(?:the\s+)?(?:screen\s+)?brightness\s+(?:to\s+)?(\d{1,3})\s*(?:%|percent)?$",
                  raw, re.I)
     if m:
