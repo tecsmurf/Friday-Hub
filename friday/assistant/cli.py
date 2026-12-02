@@ -372,10 +372,14 @@ def do_everyday(intent):
             extras.forget_notes(intent.title)
             _ok("Forgotten.")
         elif intent.kind == "timer":
-            minutes = intent.duration or 1
+            if not intent.duration:
+                _fail("How long should the timer be? e.g. \"set a 10 minute timer\"", code=2)
+            minutes = intent.duration
             _assistant().remind(f"Your {extras.timer_label(minutes)} is done", datetime.now() + timedelta(minutes=minutes))
             _ok(f"Timer set for {extras.timer_label(minutes).removesuffix(' timer')}.")
         elif intent.kind == "alarm":
+            if not intent.when:
+                _fail("What time should I wake you? e.g. \"wake me up at 7am\"", code=2)
             when = extras.alarm_time(intent.when)
             _assistant().remind(intent.title or "Alarm: time to wake up", when)
             _ok(f"Alarm set for {format_when(when)}.")
@@ -395,6 +399,21 @@ def _cfg_assistant() -> dict:
     from friday.config import config
 
     return config.get("assistant", {}) or {}
+
+
+HELP_TEXT = (
+    "I can run your day: say good morning for a briefing, ask what's on tomorrow, book or cancel appointments, "
+    "set reminders, timers and alarms, and keep your todo list. "
+    "I can book train, flight, bus, movie and event tickets and stop at payment for you. "
+    "I can open apps, files and websites, play music, check the weather and news, and remember things you tell me. "
+    "I can send WhatsApps and emails after you say yes, research topics on the web, and hand coding to an AI agent. "
+    "I can announce calls and take messages, look at your screen, and run your own shortcuts. "
+    "Just say Friday, then what you need."
+)
+
+
+def show_help():
+    console.print(Text(f"  {HELP_TEXT}"))
 
 
 _shortcut_depth = 0
@@ -625,6 +644,13 @@ def run_intent(intent, text: str) -> None:
         if not shortcuts.delete(intent.title):
             _fail(f"I don't have a shortcut called {intent.title}.")
         _ok(f"Deleted the shortcut {intent.title}.")
+    elif intent.kind == "help":
+        show_help()
+    elif intent.kind == "remind_on_start":
+        from friday.assistant import extras
+
+        extras.add_start_reminder(intent.title)
+        _ok(f"I'll remind you to {intent.title} next time you're back at your computer.")
     elif intent.kind == "plan_day":
         do_plan_day()
     elif intent.kind in ("find_file", "pc_status", "screen"):

@@ -62,6 +62,8 @@ After that Friday runs in the background every time you log in. Just say **"Frid
 | "Friday, plan my day" | suggests what to do when, fitting todos around appointments |
 | "Friday, find my resume pdf" / "open my resume pdf" | searches your Desktop, Documents and Downloads and opens the newest match |
 | "Friday, how's my battery?" | battery, free disk space and memory |
+| "Friday, what can you do?" | a spoken tour of everything above |
+| "Friday, remind me when I get back to my computer to call the bank" | said when Friday next comes online; it also reads your day once each morning (`assistant.briefing_on_start`) |
 | "Friday, what's on my screen?" / "explain this error" | a local vision model looks at a screenshot (`ollama pull qwen2.5vl:3b`; nothing leaves your PC) |
 | "Friday, book two train tickets from Delhi to Mumbai on Friday" | searches IRCTC in a browser window, fills your details, stops at payment so you pay yourself |
 | "Friday, book 2 tickets for Dune tonight" / "a flight from Bangalore to Goa next Monday" | same for movies, events, flights and buses (sites set in `web.tickets`) |

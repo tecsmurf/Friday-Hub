@@ -137,6 +137,36 @@ def start_scheduler(tick_seconds: int = 30, desktop: bool = True) -> threading.T
     return thread
 
 
+BRIEFED_PATH = ROOT_DIR / "data" / "last_start_briefing.txt"
+
+
+def welcome_lines(now: datetime | None = None) -> list[str]:
+    """What to say when Friday comes online: reminders saved for your return, and the
+    morning briefing once a day (before noon, when assistant.briefing_on_start is on)."""
+    from friday.assistant import extras
+    from friday.config import config
+
+    now = now or datetime.now()
+    lines = [f"You asked me to remind you to {item}." for item in extras.take_start_reminders()]
+    if (config.get("assistant", {}) or {}).get("briefing_on_start", True) and now.hour < 12:
+        today = now.date().isoformat()
+        try:
+            already = BRIEFED_PATH.read_text(encoding="utf-8").strip() == today
+        except OSError:
+            already = False
+        if not already:
+            try:
+                from friday.assistant.service import Assistant
+                from friday.voice.speech import to_speech
+
+                lines.append(to_speech(Assistant().briefing(now=now), limit=500))
+                BRIEFED_PATH.parent.mkdir(parents=True, exist_ok=True)
+                BRIEFED_PATH.write_text(today, encoding="utf-8")
+            except Exception as exc:
+                log.info("Start-up briefing failed: %s", exc)
+    return [line for line in lines if line]
+
+
 def _watch_calls(announce) -> None:
     """Announce or answer Phone Link calls when calls.mode is set (Windows)."""
     try:
@@ -183,6 +213,8 @@ def run_jarvis(voice: bool = True, speak: bool = True, tick_seconds: int = 30, p
             hour = datetime.now().hour
             part = "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
             conversation.reply(f"Good {part}. Friday is online.")
+            for line in welcome_lines():
+                conversation.reply(line)
 
         try:
             with console.status(f"[bright_blue]Loading speech model ({transcriber.model_name})...[/]"):

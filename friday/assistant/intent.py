@@ -27,7 +27,8 @@ log = logging.getLogger(__name__)
 KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
          "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system", "call",
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
-         "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen")
+         "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
+         "remind_on_start")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -250,6 +251,14 @@ def _everyday_command(raw: str, now: datetime | None) -> Intent | None:
 
 def _assistant_command(raw: str, now: datetime | None) -> Intent | None:
     """Time, briefing, cancel, done and free-time requests."""
+    if re.match(r"^(?:help|what can you do|what are you able to do|what do you do|how can you help(?: me)?|"
+                r"what can i (?:ask|say)(?: you)?|list (?:your )?(?:skills|commands|features))$", raw, re.I):
+        return Intent("help")
+    m = re.match(r"^remind me (?:when|next time|as soon as) (?:i (?:get back|come back|start|open|turn on|log in|"
+                 r"sit down)(?: (?:to|at|on))?(?: (?:my|the) (?:computer|pc|laptop|desk))?|(?:my|the) (?:computer|pc|"
+                 r"laptop) (?:starts|is on))[, ]+(?:to |that |about )?(.+)$", raw, re.I)
+    if m:
+        return Intent("remind_on_start", title=_tidy(m.group(1)))
     from friday.assistant import shortcuts
 
     created = shortcuts.parse_create(raw)

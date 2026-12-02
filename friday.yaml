@@ -100,6 +100,7 @@ assistant:
   news_region: IN                # Google News edition: IN, US, GB...
   news_language: en
   music_service: youtube         # "play lofi music" opens youtube or spotify
+  briefing_on_start: true        # `friday start` reads your day once each morning when it comes online
   db_path: ./data/assistant.db
   default_duration_minutes: 30   # appointment length when none is given
   remind_before_minutes: 15      # reminder lead time for appointments

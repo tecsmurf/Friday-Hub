@@ -155,7 +155,7 @@ def handle(text: str, understand=None, run_intent=None, say: Callable[[str], Non
         return _spoken_todos()
     if intent.kind in ("agenda", "briefing"):
         return to_speech(printed, limit=600)
-    if intent.kind in ("shortcut", "plan_day"):
+    if intent.kind in ("shortcut", "plan_day", "help"):
         return to_speech(printed, limit=800) or "Done."
     if intent.kind in ("news", "note_find"):
         return to_speech(printed, limit=600) or "Done."

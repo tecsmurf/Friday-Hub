@@ -233,3 +233,37 @@ def play_url(query: str, service: str = "youtube") -> str:
     if service == "spotify":
         return f"spotify:search:{quote_plus(query)}"
     return f"https://www.youtube.com/results?search_query={quote_plus(query)}"
+
+
+# ── "Remind me when I'm back at my computer" ───────────────────────────
+
+START_REMINDERS_PATH = ROOT_DIR / "data" / "start_reminders.json"
+
+
+def add_start_reminder(text: str, path: Path | None = None) -> None:
+    path = path or START_REMINDERS_PATH
+    items = pending_start_reminders(path)
+    items.append(text.strip())
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+
+
+def pending_start_reminders(path: Path | None = None) -> list[str]:
+    path = path or START_REMINDERS_PATH
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return [str(x) for x in data] if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def take_start_reminders(path: Path | None = None) -> list[str]:
+    """The reminders waiting for your return, removed once read."""
+    path = path or START_REMINDERS_PATH
+    items = pending_start_reminders(path)
+    if items:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    return items
