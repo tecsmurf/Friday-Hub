@@ -322,3 +322,44 @@ def list_clear(name: str, path: Path | None = None) -> int:
     count = len(data.pop(name.lower().strip(), []))
     _save_lists(data, path)
     return count
+
+
+# ── Stopwatch ──────────────────────────────────────────────────────────
+
+STOPWATCH_PATH = ROOT_DIR / "data" / "stopwatch.txt"
+
+
+def _say_duration(seconds: float) -> str:
+    seconds = int(round(seconds))
+    hours, rest = divmod(seconds, 3600)
+    minutes, secs = divmod(rest, 60)
+    parts = [f"{hours} hour{'s' if hours != 1 else ''}"] if hours else []
+    if minutes:
+        parts.append(f"{minutes} minute{'s' if minutes != 1 else ''}")
+    if secs and not hours:
+        parts.append(f"{secs} second{'s' if secs != 1 else ''}")
+    return " and ".join(parts) or "less than a second"
+
+
+def stopwatch(action: str, now: datetime | None = None, path: Path | None = None) -> str:
+    """start | check | stop. Survives a restart of Friday because the start time is on disk."""
+    path = path or STOPWATCH_PATH
+    now = now or datetime.now()
+    try:
+        started = datetime.fromisoformat(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        started = None
+    if action == "start":
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(now.isoformat(), encoding="utf-8")
+        return "Stopwatch started." if not started else "Stopwatch restarted."
+    if not started:
+        return "The stopwatch isn't running. Say start a stopwatch."
+    elapsed = _say_duration((now - started).total_seconds())
+    if action == "stop":
+        try:
+            path.unlink()
+        except OSError:
+            pass
+        return f"Stopped at {elapsed}."
+    return f"{elapsed[:1].upper() + elapsed[1:]} so far."

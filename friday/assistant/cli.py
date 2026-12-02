@@ -840,6 +840,10 @@ def run_intent(intent, text: str) -> None:
         do_occasion(intent)
     elif intent.kind == "expense":
         do_expense(intent)
+    elif intent.kind == "stopwatch":
+        from friday.assistant import extras
+
+        console.print(Text(f"  {extras.stopwatch(intent.action or 'check')}"))
     elif intent.kind == "snooze":
         from friday.assistant.daemon import last_reminder
 

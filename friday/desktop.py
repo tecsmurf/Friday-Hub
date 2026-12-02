@@ -212,6 +212,37 @@ def system_action(action: str) -> str:
         subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", _PS_KEYS.format(n=presses, code=code)],
                        capture_output=True, timeout=15, check=False)
         return {"up": "Volume up.", "down": "Volume down.", "mute": "Muted.", "unmute": "Unmuted."}[direction]
+    if action.startswith("brightness_"):
+        level = action.removeprefix("brightness_")
+        if level in ("up", "down"):
+            current = "(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness).CurrentBrightness"
+            step = "+ 20" if level == "up" else "- 20"
+            target = f"[Math]::Max(0, [Math]::Min(100, ({current}) {step}))"
+        else:
+            target = str(int(level))
+        script = (f"$b = {target}; (Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods)"
+                  ".WmiSetBrightness(1, $b) | Out-Null; $b")
+        exe = shutil.which("powershell") or "powershell"
+        out = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, text=True,
+                             timeout=20, check=False)
+        if out.returncode != 0:
+            raise DesktopError("I can't change the brightness on this screen (external monitors usually don't allow it).")
+        return f"Brightness {out.stdout.strip() or level}%."
+    if action in ("dark_mode", "light_mode"):
+        value = 0 if action == "dark_mode" else 1
+        key = r"HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+        script = (f"Set-ItemProperty -Path '{key}' -Name AppsUseLightTheme -Value {value}; "
+                  f"Set-ItemProperty -Path '{key}' -Name SystemUsesLightTheme -Value {value}")
+        exe = shutil.which("powershell") or "powershell"
+        subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", script], capture_output=True, timeout=20,
+                       check=False)
+        return "Dark mode on." if value == 0 else "Light mode on."
+    if action == "show_desktop":
+        exe = shutil.which("powershell") or "powershell"
+        subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command",
+                        "(New-Object -ComObject Shell.Application).MinimizeAll()"], capture_output=True, timeout=20,
+                       check=False)
+        return "Here's your desktop."
     if action == "empty_bin":
         exe = shutil.which("powershell") or "powershell"
         subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", "Clear-RecycleBin -Force -ErrorAction SilentlyContinue"],

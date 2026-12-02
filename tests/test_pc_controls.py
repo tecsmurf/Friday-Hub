@@ -1,0 +1,41 @@
+"""Brightness, dark mode, show desktop and the stopwatch."""
+
+from datetime import datetime, timedelta
+
+import pytest
+
+from friday.assistant import extras
+from friday.assistant.intent import parse_rules
+
+NOW = datetime(2026, 12, 2, 10, 0)
+
+
+@pytest.mark.parametrize("text, kind, action", [
+    ("brightness up", "system", "brightness_up"),
+    ("dim the screen", "system", "brightness_down"),
+    ("set brightness to 40", "system", "brightness_40"),
+    ("set the brightness to 140 percent", "system", "brightness_100"),
+    ("turn on dark mode", "system", "dark_mode"),
+    ("turn off dark mode", "system", "light_mode"),
+    ("minimize all windows", "system", "show_desktop"),
+    ("start a stopwatch", "stopwatch", "start"),
+    ("how long has the stopwatch been running", "stopwatch", "check"),
+    ("stop the stopwatch", "stopwatch", "stop"),
+])
+def test_parse(text, kind, action):
+    intent = parse_rules(text, now=NOW)
+    assert (intent.kind, intent.action) == (kind, action)
+
+
+def test_open_dark_souls_still_opens_an_app():
+    assert parse_rules("open dark souls", now=NOW).kind == "open_app"
+
+
+def test_stopwatch(tmp_path):
+    path = tmp_path / "sw.txt"
+    assert extras.stopwatch("check", NOW, path) == "The stopwatch isn't running. Say start a stopwatch."
+    assert extras.stopwatch("start", NOW, path) == "Stopwatch started."
+    assert extras.stopwatch("check", NOW + timedelta(seconds=75), path) == "1 minute and 15 seconds so far."
+    assert extras.stopwatch("stop", NOW + timedelta(hours=1, minutes=2, seconds=5), path) == \
+        "Stopped at 1 hour and 2 minutes."
+    assert not path.exists()

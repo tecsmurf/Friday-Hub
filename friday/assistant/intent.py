@@ -29,7 +29,7 @@ KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "rese
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
          "remind_on_start", "list_reminders", "cancel_reminder", "next_event", "reschedule", "list_add", "list_show",
-         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap", "snooze")
+         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap", "snooze", "stopwatch")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -284,6 +284,16 @@ def _more_commands(raw: str, now: datetime | None) -> Intent | None:
                 r"(?:recap|summary|review) (?:of )?(?:my |the )?day|recap(?: my day)?|end of (?:the )?day (?:summary|"
                 r"recap|review)|(?:my )?day in review)$", raw, re.I):
         return Intent("recap")
+    m = re.match(r"^(?:set|change|turn)\s+(?:the\s+)?(?:screen\s+)?brightness\s+(?:to\s+)?(\d{1,3})\s*(?:%|percent)?$",
+                 raw, re.I)
+    if m:
+        return Intent("system", action=f"brightness_{min(100, int(m.group(1)))}")
+    m = re.match(r"^(?:start|begin)\s+(?:a\s+|the\s+)?stopwatch$|^(?:stop|end|check)\s+(?:the\s+)?stopwatch$|"
+                 r"^how long has (?:the )?stopwatch been running$|^(?:time me|start timing)$|^stop timing$", raw, re.I)
+    if m:
+        low = raw.lower()
+        return Intent("stopwatch", action="start" if re.match(r"(start|begin|time me)", low) else
+                      "stop" if re.match(r"(stop|end)", low) else "check")
     m = re.match(r"^snooze(?: (?:it|that|the reminder))?(?: for (\d+) ?(minutes?|mins?|hours?))?$|"
                  r"^remind me (?:again|later)(?: in (\d+) ?(minutes?|mins?|hours?))?$", raw, re.I)
     if m:
@@ -442,6 +452,16 @@ _SYSTEM_RES = [
                 r"(?:decrease|lower) (?:the )?volume|turn it down)$", re.I), "volume_down"),
     (re.compile(r"^(?:mute|mute (?:the )?(?:sound|volume|audio|computer))$", re.I), "volume_mute"),
     (re.compile(r"^(?:unmute|unmute (?:the )?(?:sound|volume|audio|computer))$", re.I), "volume_unmute"),
+    (re.compile(r"^(?:turn (?:the )?brightness up|brightness up|increase (?:the )?brightness|(?:make (?:the screen|it) )?"
+                r"brighter)$", re.I), "brightness_up"),
+    (re.compile(r"^(?:turn (?:the )?brightness down|brightness down|(?:decrease|lower|reduce) (?:the )?brightness|"
+                r"(?:make (?:the screen|it) )?dimmer|dim (?:the )?screen)$", re.I), "brightness_down"),
+    (re.compile(r"^(?:turn on|switch (?:to|on)|enable|use) dark (?:mode|theme)$|^dark mode(?: on)?$|"
+                r"^(?:turn off|disable) light (?:mode|theme)$", re.I), "dark_mode"),
+    (re.compile(r"^(?:turn on|switch (?:to|on)|enable|use) light (?:mode|theme)$|^light mode(?: on)?$|"
+                r"^(?:turn off|disable) dark (?:mode|theme)$", re.I), "light_mode"),
+    (re.compile(r"^(?:show (?:me )?(?:the )?desktop|minimi[sz]e (?:all|everything|all (?:the )?windows)|"
+                r"hide (?:all )?(?:the )?windows)$", re.I), "show_desktop"),
 ]
 _CALL_RES = [
     (re.compile(r"^(?:answer|pick up|accept|take)\s+(?:the\s+|it|that\s+)?(?:call|phone)?$|^answer it$|^pick (?:it )?up$",
