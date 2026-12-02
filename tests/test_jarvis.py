@@ -60,6 +60,7 @@ def assistant(tmp_path, monkeypatch):
     ("add todo call bank tomorrow", "todo", "call bank"),
     ("Add a to-do, buy milk", "todo", "buy milk"),
     ("Mark, buy milk as done", "done", "buy milk"),
+    ("Marked by milk is done", "done", "by milk"),  # Whisper hearing the Windows voice
     ("add a call with Sam friday 2pm", "schedule", "Call with Sam"),
 ])
 def test_spoken_style_requests(said, kind, title):

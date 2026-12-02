@@ -156,7 +156,8 @@ _CANCEL_EVENT_RE = re.compile(
     r"^(?:cancel|delete|remove|call off|drop)\s+(?:my\s+|the\s+|that\s+)?(.*?)\s*"
     r"\b(?:appointment|meeting|call|event|booking)s?\b(.*)$", re.I)
 _DONE_RE = re.compile(
-    r"^(?:mark|tick off|tick|check off|cross off|cross out)[\s,]+(.+?)(?:\s+(?:as\s+)?(?:done|complete|completed|finished))?$|"
+    r"^(?:mark(?:ed)?|tick off|tick|check off|cross off|cross out)[\s,]+(.+?)"
+    r"(?:\s+(?:(?:as|is|as being)\s+)?(?:done|complete|completed|finished))?$|"
     r"^(?:complete|finish)\s+(?:the\s+)?(?:todo|to-do|task)\s+(.+)$|"
     r"^(?:i(?:'ve| have)?\s+)?(?:finished|completed|done with)\s+(.+)$|"
     r"^(?:remove|delete|take)\s+(.+?)\s+(?:from|off)\s+(?:my\s+|the\s+)?(?:todo|to-do|task)s?\s*(?:list)?$",
