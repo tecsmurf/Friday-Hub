@@ -299,26 +299,38 @@ _PS_BATTERY = ("$b = Get-CimInstance Win32_Battery | Select-Object -First 1; "
                "if ($b) { \"$($b.EstimatedChargeRemaining)|$($b.BatteryStatus)\" }")
 
 
+def battery() -> tuple[int, bool] | None:
+    """(percent, charging), or None on a desktop PC without a battery."""
+    if sys.platform == "win32":
+        exe = shutil.which("powershell") or "powershell"
+        try:
+            out = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", _PS_BATTERY], capture_output=True,
+                                 text=True, timeout=20).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if "|" in out:
+            charge, state = out.split("|", 1)
+            try:
+                return int(float(charge)), state.strip() in ("2", "6", "7", "8", "9")
+            except ValueError:
+                return None
+        return None
+    for bat in Path("/sys/class/power_supply").glob("BAT*"):
+        try:
+            charge = int((bat / "capacity").read_text().strip())
+            status = (bat / "status").read_text().strip().lower()
+            return charge, status in ("charging", "full")
+        except (OSError, ValueError):
+            return None
+    return None
+
+
 def computer_status() -> str:
     """Battery, disk space and memory in one spoken sentence."""
     parts = []
-    if sys.platform == "win32":
-        exe = shutil.which("powershell") or "powershell"
-        out = subprocess.run([exe, "-NoProfile", "-NonInteractive", "-Command", _PS_BATTERY], capture_output=True,
-                             text=True, timeout=20).stdout.strip()
-        if "|" in out:
-            charge, state = out.split("|", 1)
-            charging = state.strip() in ("2", "6", "7", "8", "9")
-            parts.append(f"Battery is at {charge}%{' and charging' if charging else ''}")
-    else:
-        for bat in Path("/sys/class/power_supply").glob("BAT*"):
-            try:
-                charge = (bat / "capacity").read_text().strip()
-                status = (bat / "status").read_text().strip().lower()
-                parts.append(f"Battery is at {charge}%{' and charging' if status == 'charging' else ''}")
-            except OSError:
-                pass
-            break
+    reading = battery()
+    if reading:
+        parts.append(f"Battery is at {reading[0]}%{' and charging' if reading[1] else ''}")
     disk = shutil.disk_usage(Path.home().anchor or "/")
     parts.append(f"{disk.free / 1e9:.0f} gigabytes free on your main drive")
     try:
