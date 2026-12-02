@@ -29,7 +29,7 @@ KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "rese
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
          "remind_on_start", "list_reminders", "cancel_reminder", "next_event", "reschedule", "list_add", "list_show",
-         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap", "snooze", "stopwatch")
+         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap", "snooze", "stopwatch", "habit")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -268,7 +268,7 @@ _OCCASION_RE = re.compile(
 
 
 # Kinds whose handlers need details that only the phrase rules extract; a model guess falls back.
-_RULES_ONLY = {"list_add", "list_remove", "quick", "occasion", "expense", "shortcut", "shortcut_add", "stopwatch",
+_RULES_ONLY = {"habit", "list_add", "list_remove", "quick", "occasion", "expense", "shortcut", "shortcut_add", "stopwatch",
                "snooze", "smalltalk", "power", "dial", "set_volume", "close_app", "list_clear", "reschedule"}
 
 
@@ -385,6 +385,11 @@ def _assistant_command(raw: str, now: datetime | None) -> Intent | None:
     quick = parse_quick(raw)
     if quick:
         return Intent("quick", action=quick.kind, extra={"quick": quick})
+    from friday.assistant.habits import parse_habit
+
+    habit = parse_habit(raw)
+    if habit:
+        return Intent("habit", action=habit[0], title=habit[1])
     from friday.assistant.money import parse_money
 
     spend = parse_money(raw)

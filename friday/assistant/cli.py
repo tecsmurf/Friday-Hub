@@ -840,6 +840,17 @@ def run_intent(intent, text: str) -> None:
         do_occasion(intent)
     elif intent.kind == "expense":
         do_expense(intent)
+    elif intent.kind == "habit":
+        from friday.assistant import habits
+
+        if intent.action == "log":
+            days = habits.log(intent.title)
+            _ok(f"Logged {intent.title}. " + (f"That's {days} days in a row!" if days > 1 else "Day one. Keep it up."))
+        elif intent.title:
+            days = habits.streak(intent.title)
+            console.print(Text(f"  Your {intent.title} streak is {days} day{'s' if days != 1 else ''}."))
+        else:
+            console.print(Text(f"  {habits.summary()}"))
     elif intent.kind == "stopwatch":
         from friday.assistant import extras
 
