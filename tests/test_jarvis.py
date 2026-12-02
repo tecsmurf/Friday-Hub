@@ -305,6 +305,11 @@ def test_start_runs_requests_confirms_by_voice_and_speaks(assistant, monkeypatch
         def transcribe(self, audio):
             return next(heard, "")
 
+    from friday import cli as main_cli
+    from friday.config import config
+
+    monkeypatch.setitem(config, "voice", {**config.get("voice", {}), "follow_up_seconds": 0})
+    monkeypatch.setattr(main_cli, "run", lambda task, agent=None: pytest.fail(f"ran an agent: {task}"))
     spoken = RecordingSpeaker()
     monkeypatch.setattr(listen, "Microphone", lambda *a, **k: ScriptedMic([_loud() for _ in range(6)]))
     monkeypatch.setattr(listen, "Transcriber", lambda *a, **k: ScriptTranscriber())
@@ -324,6 +329,38 @@ def test_start_runs_requests_confirms_by_voice_and_speaks(assistant, monkeypatch
                                                                                include_cancelled=True))
     assert notify._announcer is None  # cleaned up
     assert safety._confirmer is None
+
+
+def test_follow_up_without_the_wake_word(assistant, monkeypatch):
+    from friday import jarvis
+    from friday.config import config
+
+    monkeypatch.setitem(config, "voice", {**config.get("voice", {}), "follow_up_seconds": 5})
+    heard = iter(["Friday, add todo buy milk.", "And add todo buy eggs.", "add todo buy bread"])
+
+    class ScriptTranscriber:
+        model_name = "fake"
+
+        def load(self):
+            return self
+
+        def transcribe(self, audio):
+            return next(heard, "")
+
+    from friday.voice import cli as voice_cli
+
+    # Reads: after answer 1, when request 2 arrives, after answer 2, when request 3 arrives.
+    clock = iter([0.0, 1.0, 2.0, 100.0])
+    monkeypatch.setattr(voice_cli, "_clock", lambda: next(clock, 400.0))
+    spoken = RecordingSpeaker()
+    monkeypatch.setattr(listen, "Microphone", lambda *a, **k: ScriptedMic([_loud() for _ in range(3)]))
+    monkeypatch.setattr(listen, "Transcriber", lambda *a, **k: ScriptTranscriber())
+    monkeypatch.setattr(jarvis, "voice_ready", lambda: None)
+    monkeypatch.setattr(jarvis, "start_scheduler", lambda **k: None)
+    monkeypatch.setattr(jarvis, "SpeechWorker", lambda: spoken)
+    jarvis.run_jarvis()
+    titles = [t.title for t in assistant.store.list_todos()]
+    assert titles == ["buy milk", "buy eggs"]  # the third came too late to count without "Friday"
 
 
 def test_start_without_voice_keeps_the_scheduler(monkeypatch):

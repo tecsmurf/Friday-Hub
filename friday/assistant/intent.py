@@ -25,7 +25,8 @@ from friday.assistant.timeparse import (
 log = logging.getLogger(__name__)
 
 KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
-         "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system", "call")
+         "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system", "call",
+         "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -170,8 +171,87 @@ _QUESTION_RE = re.compile(
     r"tell me|explain|define|describe|give me|suggest|recommend|translate|calculate|convert|say)\b", re.I)
 
 
+_WEATHER_RE = re.compile(
+    r"^(?:(?:what'?s|what is|how'?s|how is|tell me|give me|check|get)\s+)?(?:the\s+|today'?s\s+|tomorrow'?s\s+)?"
+    r"(?:weather|forecast|temperature)\b(?:\s+(?:like|forecast|report))?(.*)$|"
+    r"^(?:will|is)\s+it\s+(?:going\s+to\s+)?(?:rain|snow|be\s+(?:hot|cold|sunny|cloudy|windy))\b(.*)$|"
+    r"^do\s+i\s+need\s+(?:an?\s+)?(?:umbrella|jacket|raincoat)\b(.*)$|^how\s+(?:hot|cold)\s+is\s+it\b(.*)$", re.I)
+_NEWS_RE = re.compile(
+    r"^(?:(?:what'?s|what is|tell me|give me|read me|read|show me|any|get)\s+)?(?:the\s+)?(?:latest\s+|top\s+|today'?s\s+)?"
+    r"(?:news|headlines)(?:\s+(?:about|on|for|in)\s+(.+?))?(?:\s+today)?$", re.I)
+_NOTE_ADD_RE = re.compile(r"^(?:remember|note|make a note|take a note|save a note|write down)\s*(?:that|of|:)?\s+(.+)$",
+                          re.I)
+_NOTE_FIND_RE = re.compile(
+    r"^(?:what do you (?:remember|know) about|what did i (?:tell|say to) you about|do you remember|"
+    r"(?:what are|read|show|list)(?: me)? my notes(?: about| on)?|where did i (?:put|park|leave|keep))\s*(.*)$", re.I)
+_NOTE_FORGET_RE = re.compile(r"^(?:forget|delete the note|remove the note)\s+(?:about\s+|that\s+|the note about\s+)?(.+)$",
+                             re.I)
+_TIMER_RE = re.compile(r"^(?:set|start|put on)\s+(?:a\s+|an\s+)?(.+?)\s+timer$|"
+                       r"^(?:set|start)\s+(?:a\s+)?timer\s+(?:for\s+)?(.+)$|^timer\s+(?:for\s+)?(.+)$", re.I)
+_ALARM_RE = re.compile(r"^(?:set\s+(?:an?\s+|my\s+)?alarm|wake\s+me(?:\s+up)?)\s+(?:for\s+|at\s+)?(.+)$", re.I)
+_MEDIA_RES = [
+    (re.compile(r"^(?:pause|resume|play|unpause)(?:\s+(?:the\s+)?(?:music|song|video|it|playback))?$", re.I), "play_pause"),
+    (re.compile(r"^(?:next|skip)(?:\s+(?:this\s+)?(?:song|track|video))?$|^play (?:the )?next (?:song|track)$", re.I), "next"),
+    (re.compile(r"^(?:previous|last|go back)\s+(?:song|track|video)$|^play (?:the )?previous (?:song|track)$", re.I),
+     "previous"),
+    (re.compile(r"^stop (?:the )?(?:music|song|playback)$", re.I), "stop"),
+]
+_PLAY_RE = re.compile(r"^play\s+(?:me\s+)?(?:some\s+)?(.+?)(?:\s+on\s+(youtube|spotify))?$", re.I)
+
+
+def _everyday_command(raw: str, now: datetime | None) -> Intent | None:
+    """Weather, news, notes, timers, alarms and media."""
+    m = _WEATHER_RE.match(raw)
+    if m:
+        rest = next((g for g in m.groups() if g), "") or ""
+        day, rest = extract_datetime(rest, now=now)
+        if re.search(r"\btomorrow'?s\b", raw, re.I) and not day:
+            day, _ = extract_datetime("tomorrow", now=now)
+        place = re.search(r"\b(?:in|at|for)\s+([A-Za-z][\w' -]*?)\s*$", rest)
+        return Intent("weather", title=place.group(1).strip() if place else "", when=day)
+    m = _NEWS_RE.match(raw)
+    if m:
+        return Intent("news", title=(m.group(1) or "").strip())
+    for pattern, action in _MEDIA_RES:
+        if pattern.match(raw):
+            return Intent("media", action=action)
+    m = _TIMER_RE.match(raw)
+    if m:
+        try:
+            minutes = parse_duration(next(g for g in m.groups() if g).replace("minute", "minutes").replace("minutess", "minutes"))
+        except (TimeParseError, StopIteration):
+            minutes = None
+        if minutes:
+            return Intent("timer", duration=minutes)
+    m = _ALARM_RE.match(raw)
+    if m:
+        when, rest = extract_datetime(m.group(1), now=now)
+        if when:
+            return Intent("alarm", when=when, title=_tidy(rest))
+    m = _NOTE_FIND_RE.match(raw)
+    if m:
+        return Intent("note_find", title=m.group(1).strip(" ?"))
+    m = _NOTE_FORGET_RE.match(raw)
+    if m and not re.match(r"^forget it$", raw, re.I):
+        return Intent("note_forget", title=m.group(1).strip())
+    m = _NOTE_ADD_RE.match(raw)
+    if m:
+        fact = m.group(1).strip()
+        if re.match(r"^to\s+", fact, re.I):  # "remember to buy milk" is a todo
+            when, rest = extract_datetime(fact[3:], now=now)
+            return Intent("remind" if when else "todo", title=_tidy(rest), when=when)
+        return Intent("note_add", title=fact)
+    m = _PLAY_RE.match(raw)
+    if m and not re.search(r"\b(routine|game)\b", m.group(1), re.I):
+        return Intent("play", title=m.group(1).strip(), action=(m.group(2) or "").lower() or None)
+    return None
+
+
 def _assistant_command(raw: str, now: datetime | None) -> Intent | None:
     """Time, briefing, cancel, done and free-time requests."""
+    everyday = _everyday_command(raw, now)
+    if everyday:
+        return everyday
     if _CLOCK_RE.match(raw):
         return Intent("clock")
     if _BRIEFING_RE.match(raw):
@@ -398,7 +478,9 @@ fill in a form); briefing = summary of the user's day; cancel = cancel one of th
 appointments (title = which one); done = mark a to-do as finished (title = which one);
 free = find free time in the calendar; ticket = book travel or entertainment tickets (train,
 flight, bus, movie, concert, event); open_app = open an app, folder, file or website on this
-computer (title = its name); chat = a question or conversation Friday can answer
+computer (title = its name); weather (title = place); news (title = topic or empty); note_add =
+remember a fact (title = the fact); note_find = recall a remembered fact (title = what about);
+timer; alarm; play = play music/video (title = what); chat = a question or conversation Friday can answer
 from general knowledge (facts, explanations, advice, jokes, maths); agent_task = coding or
 work on files and folders for an AI coding agent.
 

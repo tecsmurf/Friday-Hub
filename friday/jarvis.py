@@ -206,7 +206,7 @@ def start(
     no_voice: bool = typer.Option(False, "--no-voice", help="Scheduler only, don't listen for \"Friday\""),
     quiet: bool = typer.Option(False, "--quiet", "-q", help="Don't speak; print and pop up only"),
     no_popups: bool = typer.Option(False, "--no-popups", help="No desktop popups for reminders"),
-    tick: int = typer.Option(30, "--tick", min=5, help="Seconds between scheduler checks"),
+    tick: int = typer.Option(10, "--tick", min=5, help="Seconds between scheduler checks (timers are this precise)"),
 ):
     """Run Friday always-on: say "Friday, ..." any time; reminders and automations run too."""
     if sys.stdout is None or not sys.stdout.isatty():

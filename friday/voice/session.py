@@ -60,6 +60,7 @@ def clean_command(text: str) -> str:
     text = re.sub(r"(\d)\s*([ap])\.?\s?m\b\.?", lambda m: f"{m.group(1)}{m.group(2).lower()}m", text, flags=re.I)
     text = text.strip(" ,;:-")
     text = re.sub(r"[^\w)'\"]+$", "", text).strip()  # end punctuation and stray symbols ("is it? //")
+    text = re.sub(r"^(?:and|also|then|and then|oh and)[,\s]+", "", text, flags=re.I)
     text = re.sub(r"^(?:please|can you|could you|would you)\s+", "", text, flags=re.I)
     text = re.sub(r"[,\s]+please$", "", text, flags=re.I)
     return text.strip(" ,")
@@ -154,6 +155,8 @@ def handle(text: str, understand=None, run_intent=None, say: Callable[[str], Non
         return _spoken_todos()
     if intent.kind in ("agenda", "briefing"):
         return to_speech(printed, limit=600)
+    if intent.kind in ("news", "note_find"):
+        return to_speech(printed, limit=600) or "Done."
     if intent.kind == "ticket":
         return to_speech(printed, limit=500) or "Done."
     if intent.kind == "chat":

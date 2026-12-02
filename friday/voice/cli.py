@@ -38,6 +38,18 @@ def _wake_word() -> str:
     return str((config.get("voice", {}) or {}).get("wake_word") or "friday")
 
 
+def _clock() -> float:
+    import time
+
+    return time.monotonic()
+
+
+def _follow_up_seconds() -> float:
+    from friday.config import config
+
+    return float((config.get("voice", {}) or {}).get("follow_up_seconds", 5) or 0)
+
+
 def _calibrated(mic, settings):
     from friday.voice.listen import calibrate
 
@@ -106,6 +118,7 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
     wake = _wake_word()
     settings = _settings()
     mic = Microphone()
+    follow_up = _follow_up_seconds()
 
     # Don't let Friday hear its own voice. The lock keeps speech from
     # several threads (e.g. reminders from the background scheduler) in turn.
@@ -140,8 +153,15 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
             console.print(Text(f'  Listening for "{wake.title()}"... (Ctrl+C to stop)', style="bold bright_blue"))
             if ready:
                 ready()
+            follow_until = 0.0
             for text in _hear(mic, transcriber, settings, once=False):
                 woke, request = split_wake(text, wake)
+                if not woke and _clock() <= follow_until:
+                    # A follow-up right after Friday answered doesn't need the wake word.
+                    from friday.voice.session import clean_command
+
+                    woke, request = True, clean_command(text)
+                follow_until = 0.0
                 if not woke:
                     console.print(Text(f"  (heard: {text})", style="dim"))
                     continue
@@ -156,6 +176,9 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                 finally:
                     mic.flush()
                     mic.muted = False
+                if follow_up > 0:
+                    # Allow for the follow-up being spoken and transcribed before we see it.
+                    follow_until = _clock() + follow_up + settings.max_seconds / 2
                 console.print(Text(f'  Listening for "{wake.title()}"...', style="dim"))
     finally:
         set_confirmer(previous)

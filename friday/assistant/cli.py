@@ -157,6 +157,15 @@ def show_clock(now: datetime | None = None):
 
 def show_briefing(day: datetime | None = None):
     console.print(Text(f"  {_greeting()}.", style="bold"))
+    if _cfg_assistant().get("location"):
+        from friday.assistant import extras
+
+        try:
+            console.print(Text(f"  {extras.weather(None, day)}"))
+        except Exception as exc:  # the briefing never fails over the weather
+            import logging
+
+            logging.getLogger(__name__).info("Weather unavailable for the briefing: %s", exc)
     show_agenda(day)
 
 
@@ -300,6 +309,68 @@ def do_project_task(task: str, project: str):
         os.chdir(previous)
 
 
+def do_everyday(intent):
+    """Weather, news, notes, timers, alarms, media."""
+    from datetime import timedelta
+
+    from friday.assistant import extras
+
+    try:
+        if intent.kind == "weather":
+            with console.status("[bright_blue]Checking the weather...[/]"):
+                console.print(Text(f"  {extras.weather(intent.title or None, intent.when)}"))
+        elif intent.kind == "news":
+            with console.status("[bright_blue]Getting the headlines...[/]"):
+                titles = extras.headlines(intent.title or None)
+            about = f" about {intent.title}" if intent.title else ""
+            console.print(Text(f"  Top headlines{about}:"))
+            for title in titles:
+                console.print(Text(f"  {title}."))
+        elif intent.kind == "note_add":
+            extras.add_note(intent.title)
+            _ok(f"I'll remember that {intent.title}.")
+        elif intent.kind == "note_find":
+            notes = extras.find_notes(intent.title)
+            if not notes:
+                console.print(Text("  I don't have anything noted about that."))
+            for note in notes:
+                console.print(Text(f"  You told me {note.text} ({note.created[:10]})."))
+        elif intent.kind == "note_forget":
+            matches = extras.find_notes(intent.title)
+            if not matches:
+                _fail("I don't have a note about that.")
+            if not _confirm(f"forget {len(matches)} note{'s' if len(matches) > 1 else ''}: "
+                            + "; ".join(n.text for n in matches)):
+                show_info("Okay, I'll keep it.")
+                return
+            extras.forget_notes(intent.title)
+            _ok("Forgotten.")
+        elif intent.kind == "timer":
+            minutes = intent.duration or 1
+            _assistant().remind(f"Your {extras.timer_label(minutes)} is done", datetime.now() + timedelta(minutes=minutes))
+            _ok(f"Timer set for {extras.timer_label(minutes).removesuffix(' timer')}.")
+        elif intent.kind == "alarm":
+            when = extras.alarm_time(intent.when)
+            _assistant().remind(intent.title or "Alarm: time to wake up", when)
+            _ok(f"Alarm set for {format_when(when)}.")
+        elif intent.kind == "media":
+            _ok(extras.media_key(intent.action or "play_pause"))
+        elif intent.kind == "play":
+            from friday.desktop import _launch
+
+            service = intent.action or str((_cfg_assistant().get("music_service") or "youtube")).lower()
+            _launch(extras.play_url(intent.title, service))
+            _ok(f"Playing {intent.title} on {service.title()}.")
+    except extras.ExtrasError as exc:
+        _fail(str(exc))
+
+
+def _cfg_assistant() -> dict:
+    from friday.config import config
+
+    return config.get("assistant", {}) or {}
+
+
 def do_call(action: str):
     from friday.calls import handler, phonelink
 
@@ -395,6 +466,8 @@ def run_intent(intent, text: str) -> None:
         do_chat(text)
     elif intent.kind == "ticket":
         do_ticket(intent, text)
+    elif intent.kind in ("weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play"):
+        do_everyday(intent)
     elif intent.kind == "call":
         do_call(intent.action or "answer")
     elif intent.kind == "open_app":

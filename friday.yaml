@@ -94,6 +94,10 @@ health:
   version_lock_path: ./data/versions.lock.json
 
 assistant:
+  location: ""                   # your city for "what's the weather", e.g. Pune
+  news_region: IN                # Google News edition: IN, US, GB...
+  news_language: en
+  music_service: youtube         # "play lofi music" opens youtube or spotify
   db_path: ./data/assistant.db
   default_duration_minutes: 30   # appointment length when none is given
   remind_before_minutes: 15      # reminder lead time for appointments
@@ -172,6 +176,7 @@ voice:
   max_record_seconds: 15
   listen_timeout_seconds: 8      # push-to-talk gives up if you don't speak
   wake_word: friday              # for `friday voice --wake`
+  follow_up_seconds: 5           # after an answer, a follow-up needs no "Friday" for this long (0 = off)
   # Speech output: auto (pyttsx3, then the OS voice) | pyttsx3 | system | none
   tts_engine: auto
   tts_voice: ""                  # part of a voice name, e.g. "Zira" or "David" on Windows

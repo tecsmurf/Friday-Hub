@@ -51,6 +51,10 @@ After that Friday runs in the background every time you log in. Just say **"Frid
 | "Friday, go to amazon.in and find the price of a Kindle" | drives a browser; asks out loud before buying, sending or deleting |
 | "Friday, every weekday at 8 a.m. brief me" | sets up a recurring automation |
 | "Friday, who wrote Hamlet?" | answers from the local AI model |
+| "Friday, what's the weather tomorrow?" / "what's the news about cricket?" | free weather (Open-Meteo) and headlines (Google News); weather is in your briefing when `assistant.location` is set |
+| "Friday, remember that my locker code is 4512" / "where did I park my car?" | notes it remembers for you |
+| "Friday, set a 10 minute timer" / "wake me up at 7" | timers and alarms, spoken and popped up |
+| "Friday, play lofi music" / "pause" / "next song" | YouTube or Spotify, and the media keys |
 | "Friday, book two train tickets from Delhi to Mumbai on Friday" | searches IRCTC in a browser window, fills your details, stops at payment so you pay yourself |
 | "Friday, book 2 tickets for Dune tonight" / "a flight from Bangalore to Goa next Monday" | same for movies, events, flights and buses (sites set in `web.tickets`) |
 | "Friday, open Spotify" / "open my downloads" / "lock my computer" / "volume up" | controls your PC |
@@ -65,6 +69,9 @@ details under `profile:` in friday.yaml and sign in once per site with `friday w
 Phone calls (free, no Twilio): pair your phone with Phone Link, route its audio through two free
 virtual cables, set `calls.mode` to `announce` or `receptionist`. `friday calls setup` shows the
 steps, `friday calls practice` lets you play the caller, `friday calls messages` lists what was taken.
+
+Right after Friday answers you can carry on for a few seconds without saying "Friday" again
+("...and add eggs too"); set `voice.follow_up_seconds` (0 turns it off).
 
 Other ways to run it: `friday start` (in a terminal, so you see what it hears),
 `friday setup` (the same checks and setup without the PowerShell script),
