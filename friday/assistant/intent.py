@@ -29,7 +29,7 @@ KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "rese
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
          "remind_on_start", "list_reminders", "cancel_reminder", "next_event", "reschedule", "list_add", "list_show",
-         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick")
+         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -261,8 +261,22 @@ _SMALLTALK = [
 ]
 
 
+_OCCASION_RE = re.compile(
+    r"^(?:remember (?:that )?|note (?:that )?|save (?:that )?)?(?P<who>(?:my |our )?[\w .]+?)(?:'s?|s')?\s+"
+    r"(?P<what>birthday|anniversary)\s+is\s+(?:on\s+)?(?P<date>(?:\d{1,2}(?:st|nd|rd|th)?\s+(?:of\s+)?[a-z]+|"
+    r"[a-z]+\s+\d{1,2}(?:st|nd|rd|th)?))$", re.I)
+
+
 def _more_commands(raw: str, now: datetime | None) -> Intent | None:
     """Lists, reminders management, next appointment, rescheduling, calls, power and small talk."""
+    m = _OCCASION_RE.match(raw)
+    if m:
+        who = re.sub(r"^my\s+", "", m.group("who").strip(), flags=re.I)
+        return Intent("occasion", title=who, action=m.group("what").lower(), extra={"date": m.group("date").strip()})
+    m = re.match(r"^when(?:'s| is)\s+(.+?(?:'s?|s')\s+(?:birthday|anniversary)|my (?:birthday|anniversary)|"
+                 r"our anniversary)$", raw, re.I)
+    if m:
+        return Intent("note_find", title=m.group(1))
     for pattern, answer in _SMALLTALK:
         if pattern.match(raw):
             return Intent("smalltalk", title=answer)

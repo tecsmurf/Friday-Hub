@@ -6,7 +6,7 @@ automate, daemon, calendar.
 import asyncio
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -554,6 +554,27 @@ def do_quick(intent):
     console.print(Text(f"  {text}"))
 
 
+def do_occasion(intent):
+    """'Mom's birthday is on 5 March': a yearly reminder on the day, one the evening before, and a note."""
+    from friday.assistant import extras
+    from friday.assistant.quick import parse_day
+
+    day = parse_day(intent.extra["date"], datetime.now().date())
+    if not day:
+        _fail(f"I didn't catch the date {intent.extra['date']}. Say e.g. 5 March.")
+    who = intent.title
+    mine = who.lower() in ("i", "me", "my", "our", "")
+    label = f"your {intent.action}" if mine else f"{who}'s {intent.action}"
+    assistant = _assistant()
+    month = day.strftime("%B")
+    assistant.remind(f"It's {label} today", datetime.now(), repeat=f"every year on {day.day} {month} at 9am")
+    before = day - timedelta(days=1)
+    assistant.remind(f"Tomorrow is {label}", datetime.now(),
+                     repeat=f"every year on {before.day} {before.strftime('%B')} at 6pm")
+    extras.add_note(f"{label[0].upper() + label[1:]} is on {day.day} {month}".replace("your ", "my ", 1))
+    _ok(f"Got it. I'll remind you the evening before and on the day, every year ({day.day} {month}).")
+
+
 def show_help():
     console.print(Text(f"  {HELP_TEXT}"))
 
@@ -793,6 +814,8 @@ def run_intent(intent, text: str) -> None:
         show_help()
     elif intent.kind == "quick":
         do_quick(intent)
+    elif intent.kind == "occasion":
+        do_occasion(intent)
     elif intent.kind == "remind_on_start":
         from friday.assistant import extras
 

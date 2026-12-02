@@ -10,8 +10,11 @@ Supported phrasings (case-insensitive):
 A rule is a small JSON-serialisable dict:
     {"kind": "interval", "minutes": 120}
     {"kind": "weekly", "days": [0, 3], "time": "18:00"}   # 0 = Monday
+    {"kind": "monthly", "day": 1, "time": "09:00"}        # "every month on the 1st"
+    {"kind": "yearly", "month": 3, "day": 5, "time": "09:00"}   # "every year on 5 March"
 """
 
+import calendar
 import re
 from datetime import datetime, timedelta
 
@@ -35,6 +38,16 @@ def parse_recurrence(text: str) -> dict:
         return {"kind": "interval", "minutes": minutes}
     if re.search(r"\bevery\s+(an?\s+)?hour\b", lowered):
         return {"kind": "interval", "minutes": 60}
+
+    yearly = _yearly(lowered)
+    if yearly:
+        return yearly
+    monthly = re.search(r"\b(?:every|each)\s+month\b|\bmonthly\b", lowered)
+    if monthly:
+        day = re.search(r"\b(?:on\s+)?(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)\b", lowered)
+        clock = _find_time(re.sub(r"\b\d{1,2}(?:st|nd|rd|th)\b", "", lowered))
+        return {"kind": "monthly", "day": int(day.group(1)) if day else 1,
+                "time": f"{clock[0]:02d}:{clock[1]:02d}" if clock else "09:00"}
 
     clock = _find_time(lowered)
     if clock is None:
@@ -63,6 +76,29 @@ def parse_recurrence(text: str) -> dict:
     return {"kind": "weekly", "days": days, "time": time_str}
 
 
+_MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_name) if m}
+_MONTHS.update({m[:3]: i for m, i in list(_MONTHS.items())})
+_MONTH_RE = "|".join(sorted(_MONTHS, key=len, reverse=True))
+
+
+def _yearly(lowered: str) -> dict | None:
+    if not re.search(r"\b(?:every|each)\s+year\b|\byearly\b|\bannually\b|\bbirthday\b|\banniversary\b", lowered):
+        return None
+    m = re.search(rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MONTH_RE})\b|\b({_MONTH_RE})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b",
+                  lowered)
+    if not m:
+        return None
+    day, month = (m.group(1), m.group(2)) if m.group(1) else (m.group(4), m.group(3))
+    rest = lowered[:m.start()] + lowered[m.end():]
+    clock = _find_time(rest)
+    return {"kind": "yearly", "month": _MONTHS[month], "day": int(day),
+            "time": f"{clock[0]:02d}:{clock[1]:02d}" if clock else "09:00"}
+
+
+def _on_day(year: int, month: int, day: int, hour: int, minute: int) -> datetime:
+    return datetime(year, month, min(day, calendar.monthrange(year, month)[1]), hour, minute)
+
+
 def next_run(rule: dict, after: datetime) -> datetime:
     """The first run strictly after ``after``."""
     after = after.replace(second=0, microsecond=0)
@@ -75,6 +111,18 @@ def next_run(rule: dict, after: datetime) -> datetime:
             candidate = day.replace(hour=hour, minute=minute)
             if candidate.weekday() in rule["days"] and candidate > after:
                 return candidate
+    if rule["kind"] in ("monthly", "yearly"):
+        hour, minute = (int(x) for x in rule["time"].split(":"))
+        year, month = after.year, after.month
+        for _ in range(30):
+            if rule["kind"] == "yearly":
+                candidate = _on_day(year, rule["month"], rule["day"], hour, minute)
+                year += 1
+            else:
+                candidate = _on_day(year, month, rule["day"], hour, minute)
+                year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+            if candidate > after:
+                return candidate
     raise ValueError(f"invalid recurrence rule: {rule!r}")
 
 
@@ -86,6 +134,10 @@ def describe(rule: dict) -> str:
             hours = minutes // 60
             return "every hour" if hours == 1 else f"every {hours} hours"
         return f"every {minutes} minutes"
+    if rule["kind"] == "monthly":
+        return f"every month on day {rule['day']} at {rule['time']}"
+    if rule["kind"] == "yearly":
+        return f"every year on {rule['day']} {calendar.month_name[rule['month']]} at {rule['time']}"
     days = rule["days"]
     if days == list(range(7)):
         label = "every day"
