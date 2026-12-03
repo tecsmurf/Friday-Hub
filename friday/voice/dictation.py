@@ -145,14 +145,80 @@ def type_text(text: str) -> None:
             unit = int.from_bytes(data[k:k + 2], "little")
             events += [_key(scan=unit, flags=KEYEVENTF_UNICODE),
                        _key(scan=unit, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)]
-    _send(events)
+    for k in range(0, len(events), 16):  # small batches: the new Notepad garbles one big burst
+        _send(events[k:k + 16])
+        time.sleep(0.004)
+
+
+# Editors that take text straight from a message, without focus or keystrokes.
+_EDITOR_CLASSES = ("RichEditD2DPT", "RICHEDIT50W", "RichEdit20W", "Edit", "Scintilla")
+EM_REPLACESEL, WM_GETTEXT, WM_GETTEXTLENGTH = 0x00C2, 0x000D, 0x000E
+
+
+def find_editor(hwnd: int) -> int:
+    """The text box inside a window (Notepad's editor), or 0."""
+    if sys.platform != "win32" or not hwnd:
+        return 0
+    found: list[tuple[int, str]] = []
+    proc = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+
+    def each(child, _):
+        buf = ctypes.create_unicode_buffer(100)
+        _user32.GetClassNameW(child, buf, 100)
+        found.append((child, buf.value))
+        return True
+
+    _user32.EnumChildWindows(hwnd, proc(each), 0)
+    for wanted in _EDITOR_CLASSES:
+        for child, cls in found:
+            if cls == wanted:
+                return child
+    return 0
+
+
+def _send_message(hwnd: int, msg: int, wparam, lparam) -> int:
+    f = _user32.SendMessageW
+    f.argtypes = (ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p)
+    f.restype = ctypes.c_ssize_t
+    return f(hwnd, msg, wparam, lparam)
+
+
+CR, LF = chr(13), chr(10)
+
+
+def _crlf(text: str) -> str:
+    return _lf(text).replace(LF, CR + LF)
+
+
+def _lf(text: str) -> str:
+    return text.replace(CR + LF, LF).replace(CR, LF)
+
+
+def insert_text(editor: int, text: str) -> None:
+    """Put ``text`` at the caret of an editor control: instant, and works while you use other windows."""
+    buf = ctypes.create_unicode_buffer(_crlf(text))
+    _send_message(editor, EM_REPLACESEL, 1, ctypes.cast(buf, ctypes.c_void_p))
+
+
+def editor_text(editor: int) -> str:
+    n = _send_message(editor, WM_GETTEXTLENGTH, 0, None)
+    buf = ctypes.create_unicode_buffer(n + 1)
+    _send_message(editor, WM_GETTEXT, n + 1, ctypes.cast(buf, ctypes.c_void_p))
+    return buf.value
 
 
 def press_ctrl(letter: str) -> None:
     if sys.platform != "win32":
         return
     vk = ord(letter.upper())
-    _send([_key(VK_CONTROL), _key(vk), _key(vk, flags=KEYEVENTF_KEYUP), _key(VK_CONTROL, flags=KEYEVENTF_KEYUP)])
+    sc_ctrl, sc_key = _user32.MapVirtualKeyW(VK_CONTROL, 0), _user32.MapVirtualKeyW(vk, 0)
+    time.sleep(0.15)  # let the window take in what was just typed
+    _send([_key(VK_CONTROL, sc_ctrl)])
+    time.sleep(0.03)
+    _send([_key(vk, sc_key)])
+    time.sleep(0.03)
+    _send([_key(vk, sc_key, KEYEVENTF_KEYUP)])
+    _send([_key(VK_CONTROL, sc_ctrl, KEYEVENTF_KEYUP)])
 
 
 # ── Windows ────────────────────────────────────────────────────────────
@@ -229,6 +295,8 @@ class Session:
     req: Request
     typed: list[str] = field(default_factory=list)
     latencies: list[float] = field(default_factory=list)
+    missed: list[str] = field(default_factory=list)
+    editor: int = 0
 
     def start(self) -> str:
         if self.req.notepad:
@@ -246,8 +314,20 @@ class Session:
         text = join_phrase("".join(self.typed)[-1:], spoken_to_text(phrase))
         if not text:
             return
-        if self.req.hwnd:
-            focus(self.req.hwnd)
+        if self.req.hwnd and not self.editor:
+            self.editor = find_editor(self.req.hwnd)
+        if self.editor:
+            insert_text(self.editor, text)
+            self.typed.append(text)
+            if heard_at is not None:
+                self.latencies.append(time.monotonic() - heard_at)
+            return
+        if self.req.hwnd and not (focus(self.req.hwnd) or focus(self.req.hwnd)):
+            log.info("Dictation window isn't in front; not typing into another window")
+            self.missed.append(text)
+            return
+        if self.missed:  # what couldn't be typed earlier goes first
+            text, self.missed = "".join(self.missed) + text, []
         type_text(text)
         self.typed.append(text)
         if heard_at is not None:
@@ -256,5 +336,10 @@ class Session:
     def finish(self) -> str:
         if self.req.notepad and self.req.hwnd and focus(self.req.hwnd):
             press_ctrl("s")  # the file already exists, so this saves without a dialog
+        if self.req.notepad and self.req.path and self.editor:
+            time.sleep(0.5)
+            text = _lf(editor_text(self.editor))
+            if text.strip() and self.req.path.read_text(encoding="utf-8", errors="replace").strip() != text.strip():
+                self.req.path.write_text(text, encoding="utf-8")  # Ctrl+S didn't land: save it ourselves
         words = len("".join(self.typed).split())
         return f"Done. I wrote {words} words" + (f" in {self.req.path.name}." if self.req.path else ".")

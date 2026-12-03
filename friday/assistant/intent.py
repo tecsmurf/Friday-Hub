@@ -24,7 +24,7 @@ from friday.assistant.timeparse import (
 
 log = logging.getLogger(__name__)
 
-KINDS = ("dictate", "chrome_profile", "todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
+KINDS = ("dictate", "chrome_profile", "voice_lock", "todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
          "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system", "call",
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
@@ -328,6 +328,9 @@ def _direct_action(raw: str) -> Intent | None:
     if re.match(r"(?i)^(?:create|make|add|set ?up|save|new)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:shortcut|routine|"
                 r"automation|command)\b", raw) or re.search(r"(?i)\b(?:every|each|daily|weekdays?|remind)\b", raw):
         return None
+    lock = actions.parse_voice_lock(raw)
+    if lock:
+        return Intent("voice_lock", action=lock)
     d = actions.parse_dictation(raw)
     if d:
         return Intent("dictate", title=d["initial"], action="notepad" if d["notepad"] else "window")

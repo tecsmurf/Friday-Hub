@@ -210,3 +210,23 @@ def _press_play_on_spotify_web(wait: float = 15.0) -> bool:
             return False
         time.sleep(0.3)
     return False
+
+
+# ── "Only listen to my voice" ──────────────────────────────────────────
+
+_VOICE_ENROL_RE = re.compile(
+    r"\b(?:(?:learn|remember|recogni[sz]e|enrol+|register|save|train on)\s+(?:my|the boss'?s?)\s+voice|"
+    r"(?:only|just)\s+(?:listen|respond|reply|obey|follow)\s+(?:to\s+)?(?:me|my (?:voice|commands?))|"
+    r"(?:listen|respond)\s+(?:to\s+)?(?:only\s+)?my voice only|my voice only)\b", re.I)
+_VOICE_OPEN_RE = re.compile(
+    r"\b(?:listen to (?:everyone|everybody|anyone|all voices)|anyone can (?:use|talk to) you|"
+    r"forget my voice|stop checking (?:my )?voice|turn off voice (?:check|lock|recognition))\b", re.I)
+
+
+def parse_voice_lock(text: str) -> str | None:
+    """"enrol" for "learn my voice / only listen to me", "open" for "listen to everyone"."""
+    if _VOICE_OPEN_RE.search(text):
+        return "open"
+    if _VOICE_ENROL_RE.search(text):
+        return "enrol"
+    return None

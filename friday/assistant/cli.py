@@ -366,6 +366,22 @@ def do_chat(text: str):
 # ── Your computer: apps, system controls, coding in a project ───────────
 
 
+def do_voice_lock(action: str) -> None:
+    from friday.voice import speaker_id
+
+    if action == "open":
+        speaker_id.set_enabled(False)
+        console.print(Text("  Okay, I'll listen to everyone again. Say \"Friday, learn my voice\" to lock it to you."))
+        return
+    if not _speaking():
+        console.print(Text("  I learn your voice by listening: say \"Friday, learn my voice\"."))
+        return
+    if speaker_id.enrolled() and not speaker_id.enabled():
+        speaker_id.set_enabled(True)
+    speaker_id.request_enrol()
+    console.print(Text("  Okay."))
+
+
 def do_dictate(intent) -> None:
     """Voice only: the hands-free loop picks the request up and types what is said."""
     if not _speaking():
@@ -924,6 +940,8 @@ def run_intent(intent, text: str) -> None:
         do_learn(intent.title)
     elif intent.kind == "dictate":
         do_dictate(intent)
+    elif intent.kind == "voice_lock":
+        do_voice_lock(intent.action or "enrol")
     elif intent.kind == "chrome_profile":
         from friday.assistant.actions import open_chrome_profile
 

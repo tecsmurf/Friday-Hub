@@ -66,12 +66,27 @@ def _hear(mic, transcriber, settings, once=True) -> Iterator[str]:
     from friday.voice.listen import utterances
 
     for audio in utterances(mic.blocks(), settings, once=once):
+        mic.last_audio = audio  # for the voice check (only the boss's voice counts)
         with console.status("[bright_blue]Understanding...[/]", spinner="dots"):
             text = transcriber.transcribe(audio)
         if text:
             yield text
         elif once:
             yield ""
+
+
+def _owner_voice(audio, heard: str) -> bool:
+    """Is this the boss speaking? Other voices are ignored once the boss has enrolled."""
+    from friday.voice import speaker_id
+
+    ok, score = speaker_id.is_owner(audio)
+    if not ok:
+        from friday.voice import levels
+
+        console.print(Text(f"  (ignored, not the boss's voice {score}: {heard})", style="dim"))
+        log.info("Ignored a voice that isn't the boss's (score %.3f): %s", score, heard)
+        levels.set_mode("listening", "That didn't sound like the boss, so I ignored it.")
+    return ok
 
 
 def _push_to_talk(conversation, transcriber, typed_only: bool) -> Iterator[str]:
@@ -173,6 +188,33 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
     transcriber.transcribe = transcribe
     plain_fast = getattr(transcriber, "transcribe_fast", plain_transcribe)
 
+    def enrol_voice() -> None:
+        """Five sentences read out loud: the boss's voiceprint."""
+        from friday.voice import levels, speaker_id
+        from friday.voice.listen import utterances
+
+        samples = []
+        conversation.reply("Okay boss, I'll learn your voice. Read each sentence after I say it.")
+        for n, sentence in enumerate(speaker_id.ENROL_SENTENCES, 1):
+            conversation.reply(f"Sentence {n}: {sentence}")
+            mic.flush()
+            mic.muted = False
+            levels.set_mode("listening", f"Say: {sentence}")
+            try:
+                audio = next(utterances(mic.blocks(), settings, once=True), None)
+            finally:
+                mic.muted = True
+            if audio is not None:
+                samples.append(audio)
+        try:
+            result = speaker_id.enrol(samples)
+        except Exception as exc:
+            conversation.reply(f"I couldn't learn your voice: {exc}")
+            return
+        log.info("Voice enrolled: %s", result)
+        conversation.reply("Got it. From now on I only follow your voice. "
+                           "Say \"Friday, listen to everyone\" to turn that off.")
+
     def dictate(req) -> None:
         """Type what's said into Notepad until "stop dictation"."""
         import dataclasses
@@ -234,6 +276,8 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                 woke, request = split_wake(transcriber.last_original, wake)[0], ""
             if not woke or _is_echo(heard, levels.snapshot().get("text", "")):
                 continue
+            if not _owner_voice(audio, heard):
+                continue
             console.print(Text(f"  (interrupted: {heard})", style="yellow"))
             pending.append(request)
             stop_speaking()
@@ -290,6 +334,8 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                     request = next(_hear(mic, transcriber, settings, once=True), "")
                     if not request:
                         continue
+                if not _owner_voice(getattr(mic, "last_audio", None), request):
+                    continue
                 mic.muted = True  # ignore the room while Friday works on it (except "Friday!")
                 try:
                     yield request
@@ -316,6 +362,12 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                         mic.muted = False
                 from friday.voice import dictation as _dictation
 
+                from friday.voice import speaker_id as _speaker_id
+
+                if _speaker_id.take_enrol_request():
+                    enrol_voice()
+                    mic.flush()
+                    mic.muted = False
                 dictation_request = _dictation.take_request()
                 if dictation_request:
                     dictate(dictation_request)

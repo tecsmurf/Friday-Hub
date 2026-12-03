@@ -170,3 +170,41 @@ def test_session_summary_is_kept(monkeypatch):
     assert "Notepad" in summary
     assert any("played a song" in m.text for m in ctx.all_memories("session"))
     assert lessons.summarise_session(llm=lambda p: "x") == ""  # nothing new since
+
+
+# ── only the boss's voice ──────────────────────────────────────────────
+
+
+def test_voice_lock_requests():
+    assert (parse_rules("Friday learn my voice").kind, parse_rules("only follow my commands").action) == \
+        ("voice_lock", "enrol")
+    assert parse_rules("listen to everyone").action == "open"
+
+
+def test_fbank_shape():
+    import numpy as np
+
+    from friday.voice import speaker_id
+
+    feats = speaker_id.fbank(np.random.default_rng(0).normal(0, 0.1, 16000).astype("float32"))
+    assert feats.shape == (98, 80) and abs(float(feats.mean())) < 1e-3
+
+
+def test_enrol_then_other_voices_are_ignored(monkeypatch, tmp_path):
+    import numpy as np
+
+    from friday.voice import speaker_id
+
+    monkeypatch.setattr(speaker_id, "VOICE_DIR", tmp_path)
+    monkeypatch.setattr(speaker_id, "OWNER_PATH", tmp_path / "owner.npy")
+    monkeypatch.setattr(speaker_id, "SETTINGS_PATH", tmp_path / "speaker.json")
+    boss, other = np.eye(512, dtype="float32")[0], np.eye(512, dtype="float32")[1]
+    monkeypatch.setattr(speaker_id, "embed", lambda audio: boss if audio[0] > 0 else other)
+    boss_audio, other_audio = np.ones(16000, "float32"), -np.ones(16000, "float32")
+    assert speaker_id.is_owner(other_audio)[0]  # nobody enrolled yet: everyone counts
+    result = speaker_id.enrol([boss_audio] * 5)
+    assert result["phrases"] == 5 and 0.35 <= result["threshold"] <= 0.55
+    assert speaker_id.is_owner(boss_audio)[0] and not speaker_id.is_owner(other_audio)[0]
+    assert speaker_id.is_owner(-np.ones(4000, "float32"))[0]  # too short to judge: let it through
+    speaker_id.set_enabled(False)
+    assert speaker_id.is_owner(other_audio)[0]
