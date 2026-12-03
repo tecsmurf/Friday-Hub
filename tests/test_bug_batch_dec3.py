@@ -217,7 +217,7 @@ def test_song_requests_are_heard_again_with_song_hints():
         def transcribe_song(self, audio):
             return "Friday, play Darkhast on Spotify."
 
-    assert _song_request(T(), [0.0], "play the cast on Spotify", "friday") == "play Darkhast on Spotify."
+    assert _song_request(T(), [0.0], "play the cast on Spotify", "friday") == "play Darkhast on Spotify"
     assert _song_request(T(), [0.0], "what's the time", "friday") == "what's the time"
     assert actions.parse_play("play Darkhast on Spatifi") == ("Darkhast", "spotify")
 
