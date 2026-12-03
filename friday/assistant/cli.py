@@ -357,11 +357,8 @@ def do_chat(text: str):
         if notes and words and sum(w.strip("?") in notes[0].text.lower() for w in words) >= 2:
             console.print(Text(f"  You told me {notes[0].text}."))  # "what's the wifi password" with no model
             return
-        logging.getLogger(__name__).info("Chat model unavailable (%s); asking an agent instead", exc)
-        from friday.cli import run as run_task
-
-        run_task(task=[f"Answer briefly, in plain sentences: {text}"], agent=None)
-        return
+        logging.getLogger(__name__).info("Chat model unavailable (%s)", exc)
+        _fail("My local brain isn't answering right now. Is Ollama running? Start it with: ollama serve")
     console.print(Text(f"  {answer}"))
 
 
@@ -429,9 +426,12 @@ def do_project_task(task: str, project: str):
     previous = os.getcwd()
     os.chdir(folder)
     try:
-        from friday.cli import run as run_task
+        if _agents_installed():
+            from friday.cli import run as run_task
 
-        run_task(task=[task], agent=None)
+            run_task(task=[task], agent=None)
+        else:
+            do_agent(f"In the project folder {folder}: {task}", agent="coding")
     finally:
         os.chdir(previous)
 
@@ -1016,13 +1016,30 @@ def run_intent(intent, text: str) -> None:
         else:
             web.do_routine(intent.title)
     else:
-        if not _agents_installed():
-            # No coding agent on this PC: answer with Friday's own brain instead of failing.
-            do_chat(text)
-            return
-        from friday.cli import run as run_task
+        do_agent(text)
 
-        run_task(task=[text], agent=None)
+
+def do_agent(task: str, agent: str | None = None) -> None:
+    """Hand a request to Friday's own local agent team (research, coding, desktop, planner, mail, general)."""
+    from friday.agents import team
+
+    name = agent or team.pick_agent(task)
+    try:
+        with console.status(f"[bright_blue]Friday's {name} agent is on it...[/]", spinner="dots") as status:
+            result = team.run_sync(task, name, on_step=lambda s: status.update(f"[bright_blue]{name}: {s}[/]"))
+    except Exception as exc:
+        import logging
+
+        logging.getLogger(__name__).info("Local agent %s failed (%s); answering directly", name, exc)
+        do_chat(task)
+        return
+    console.print(Text(f"  {result.answer}"))  # (the steps showed in the status line; only the answer is spoken)
+    try:
+        from friday.brain import context as ctx
+
+        ctx.add_turn(task, result.answer)
+    except Exception:
+        pass
 
 
 def _agents_installed() -> bool:

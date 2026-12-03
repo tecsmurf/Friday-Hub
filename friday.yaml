@@ -5,7 +5,7 @@ models:
   fallback_provider: openrouter
 
   brain:
-    ollama: ${OLLAMA_BRAIN_MODEL:-qwen3:4b}
+    ollama: ${OLLAMA_BRAIN_MODEL:-qwen3:4b-instruct-2507-q4_K_M}
     openrouter: ${OPENROUTER_BRAIN_MODEL:-qwen/qwen-2.5-72b-instruct}
     temperature: 0.3
     max_tokens: 4096
@@ -13,7 +13,7 @@ models:
   vision:                        # "what's on my screen": a local Ollama vision model (screenshots stay on your PC)
     ollama: ${OLLAMA_VISION_MODEL:-qwen2.5vl:3b}
   fast:
-    ollama: ${OLLAMA_FAST_MODEL:-qwen3:4b}    # same model as the brain: one less to keep in GPU memory
+    ollama: ${OLLAMA_FAST_MODEL:-qwen3:4b-instruct-2507-q4_K_M}    # same model as the brain: one less to keep in GPU memory
     openrouter: ${OPENROUTER_FAST_MODEL:-qwen/qwen-2.5-coder-32b-instruct}
     temperature: 0.2
     max_tokens: 2048

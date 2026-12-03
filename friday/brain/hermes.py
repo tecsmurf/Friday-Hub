@@ -78,6 +78,25 @@ class HermesBrain:
                  duration=result["duration"])
         return result
 
+    async def _local_team(self, task_id: str, user_input: str, start: float) -> dict:
+        """Run the task on Friday's own local agents (friday.agents.team)."""
+        from friday.agents import team
+
+        try:
+            res = await team.run_agent(user_input)
+        except Exception as exc:
+            return self._failure(task_id, user_input, start,
+                                 f"Friday's local agents couldn't run ({exc}). Is Ollama running? Try: ollama serve",
+                                 agent="friday-local", error=str(exc))
+        duration = round(time.time() - start, 2)
+        short_term.add_to_conversation("assistant", res.answer)
+        log_task(task_id, user_input, agent=f"friday-{res.agent}", success=True, result=res.answer, duration=duration)
+        return {"success": True, "output": res.answer, "agent": f"friday-{res.agent}",
+                "agent_name": f"Friday {res.agent} agent", "version": "local", "duration": duration,
+                "routing": {"agent": f"friday-{res.agent}", "reason": "No external agent installed; local team",
+                            "confidence": 1.0, "steps": res.steps},
+                "plan": None, "task_id": task_id}
+
     async def think(self, user_input: str, forced_agent: str | None = None) -> dict:
         """
         Main entry point. Process a user task end-to-end.
@@ -152,11 +171,8 @@ class HermesBrain:
             task_plan = None
         else:
             if not available:
-                return self._failure(
-                    task_id, user_input, start,
-                    "No agents are available. Install at least one: claude, codex, or openclaw.",
-                    error="No usable agents",
-                )
+                # No external coding CLI on this PC: Friday's own local agent team takes it.
+                return await self._local_team(task_id, user_input, start)
             # Planning and routing are independent LLM calls — run them together.
             task_plan, routing_decision = await asyncio.gather(
                 self._safe_plan(user_input, memory_context),
@@ -170,6 +186,12 @@ class HermesBrain:
             allow_fallback=not forced_agent,
         )
         routing_decision["attempts"] = attempts
+        if not exec_result.success and not forced_agent:
+            # Every installed CLI agent failed: let Friday's own team try before giving up.
+            local = await self._local_team(task_id, user_input, start)
+            if local["success"]:
+                local["fallback_from"] = routing_decision["agent"]
+                return local
 
         duration = round(time.time() - start, 2)
 
