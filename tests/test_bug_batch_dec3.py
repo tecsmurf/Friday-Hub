@@ -208,3 +208,21 @@ def test_enrol_then_other_voices_are_ignored(monkeypatch, tmp_path):
     assert speaker_id.is_owner(-np.ones(4000, "float32"))[0]  # too short to judge: let it through
     speaker_id.set_enabled(False)
     assert speaker_id.is_owner(other_audio)[0]
+
+
+def test_song_requests_are_heard_again_with_song_hints():
+    from friday.voice.cli import _song_request
+
+    class T:
+        def transcribe_song(self, audio):
+            return "Friday, play Darkhast on Spotify."
+
+    assert _song_request(T(), [0.0], "play the cast on Spotify", "friday") == "play Darkhast on Spotify."
+    assert _song_request(T(), [0.0], "what's the time", "friday") == "what's the time"
+    assert actions.parse_play("play Darkhast on Spatifi") == ("Darkhast", "spotify")
+
+
+def test_played_songs_become_hints(monkeypatch, tmp_path):
+    monkeypatch.setattr(actions, "SONGS_PATH", tmp_path / "songs.json")
+    actions.remember_song("Tera Ban Jaunga (From Kabir Singh)")
+    assert actions.song_prompt().startswith("Friday, play Tera Ban Jaunga, Darkhast")

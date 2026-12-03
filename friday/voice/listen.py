@@ -267,6 +267,21 @@ class Transcriber:
         hindi = probs.get("hi", 0.0) + probs.get("ur", 0.0)
         return "hi" if hindi > probs.get("en", 0.0) else "en"
 
+    def transcribe_song(self, audio: np.ndarray) -> str:
+        """Decode a "play <song>" request again with Hindi/Punjabi song names as a hint.
+
+        Plain English decoding turns names like "Darkhast" into English words
+        ("the cast"); a prompt listing real song titles (plus the ones the boss
+        has played before) steers Whisper to the right spelling.
+        """
+        from friday.assistant.actions import song_prompt
+
+        model = self.load()
+        segments, _info = model.transcribe(audio, language="en", beam_size=5, condition_on_previous_text=False,
+                                           vad_filter=False, initial_prompt=song_prompt())
+        text = " ".join(s.text.strip() for s in segments).strip()
+        return "" if is_phantom(text) else text
+
     def transcribe_fast(self, audio: np.ndarray) -> str:
         """English only, greedy decoding: the quickest transcription, for dictation."""
         model = self.load()

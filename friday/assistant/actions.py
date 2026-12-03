@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from friday.config import ROOT_DIR
+
 # ── Chrome profiles ────────────────────────────────────────────────────
 
 
@@ -106,7 +108,7 @@ def parse_chrome_profile(text: str) -> str | None:
 _PLAY_ANYWHERE_RE = re.compile(
     r"\b(?:play|put on|start playing)\s+(?:me\s+)?(?:a\s+|some\s+|the\s+)?(?:song\s+)?(?P<song>.+?)"
     r"(?:\s+(?:song|track|music video|video|gaana))?"
-    r"(?:\s+(?:on|in|from|using|via)\s+(?:the\s+)?(?:youtube|spotify|chrome|browser|web|spotify web)(?:\s+web)?)*"
+    r"(?:\s+(?:on|in|from|using|via)\s+(?:the\s+)?(?:you ?tube|sp[ao]t+[iy]f[iy]e?|chrome|browser|web)(?:\s+web)?)*"
     r"(?:[\s,.!]+(?:please|for me|now|bye|friday|thanks?|thank you))*[\s.!?]*$", re.I)
 _NOT_A_SONG_RE = re.compile(r"\b(?:routine|game|role|part|it safe|along|cards?|chess|cricket|football)\b", re.I)
 
@@ -122,10 +124,10 @@ def parse_play(text: str) -> tuple[str, str] | None:
         return None
     song = m.group("song").strip(" ,.")
     song = re.sub(r"(?i)^(?:song|track)\s+", "", song)
-    song = re.sub(r"(?i)\s+(?:song|track)$", "", song).strip()
+    song = re.sub(r"(?i)'s$", "", re.sub(r"(?i)\s+(?:song|track)$", "", song)).strip()
     if not song or _NOT_A_SONG_RE.search(song) or song.lower() in ("it", "that", "this", "music", "something"):
         return None
-    service = "spotify" if re.search(r"(?i)\bspotify\b", raw) else "youtube"
+    service = "spotify" if re.search(r"(?i)\bsp[ao]t+[iy]f[iy]e?\b", raw) else "youtube"
     return song, service
 
 
@@ -230,3 +232,39 @@ def parse_voice_lock(text: str) -> str | None:
     if _VOICE_ENROL_RE.search(text):
         return "enrol"
     return None
+
+
+# ── Song names Whisper should know ─────────────────────────────────────
+
+_KNOWN_SONGS = [
+    "Darkhast", "Kesariya", "Hua Main", "Tum Hi Ho", "Channa Mereya", "Apna Bana Le", "Raataan Lambiyan",
+    "Pehle Bhi Main", "Satranga", "Heeriye", "Chaleya", "Tere Vaaste", "Phir Aur Kya Chahiye", "O Maahi",
+    "Agar Tum Saath Ho", "Ilahi", "Kabira", "Tujhe Kitna Chahne Lage", "Shayad", "Jhoome Jo Pathaan",
+    "Maan Meri Jaan", "Excuses", "Brown Munde", "Lover", "Softly", "Arjan Vailly", "Husn", "Khairiyat",
+]
+SONGS_PATH = ROOT_DIR / "data" / "voice" / "songs.json"
+
+
+def _played_songs() -> list[str]:
+    try:
+        return [str(s) for s in json.loads(SONGS_PATH.read_text(encoding="utf-8"))][-40:]
+    except (OSError, ValueError):
+        return []
+
+
+def remember_song(name: str) -> None:
+    """Songs the boss played become hints, so they're heard right next time."""
+    name = re.split(r"\s+[-|(]\s*|\s*\(", name.strip())[0].strip()
+    if not name or len(name) > 40:
+        return
+    songs = [s for s in _played_songs() if s.lower() != name.lower()] + [name]
+    try:
+        SONGS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        SONGS_PATH.write_text(json.dumps(songs[-40:], ensure_ascii=False, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def song_prompt() -> str:
+    names = list(dict.fromkeys(_played_songs()[::-1] + _KNOWN_SONGS))[:45]
+    return "Friday, play " + ", ".join(names) + " on Spotify or YouTube. Hindi and Punjabi song names."

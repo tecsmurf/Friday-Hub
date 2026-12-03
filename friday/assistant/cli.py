@@ -533,6 +533,10 @@ def do_everyday(intent):
             from friday.assistant.actions import open_music
 
             open_music(target, _launch)
+            if said.startswith("Playing"):
+                from friday.assistant.actions import remember_song
+
+                remember_song(intent.title)
             _ok(said)
     except extras.ExtrasError as exc:
         _fail(str(exc))

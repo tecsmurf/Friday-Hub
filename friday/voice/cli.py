@@ -76,6 +76,29 @@ def _hear(mic, transcriber, settings, once=True) -> Iterator[str]:
             yield ""
 
 
+def _song_request(transcriber, audio, request: str, wake: str) -> str:
+    """"Play <song>": hear the song name again with real song titles as a hint (Darkhast, not "the cast")."""
+    import re
+
+    if audio is None or not re.search(r"(?i)\b(?:play|put on|start playing|song|gaana)\b", request or ""):
+        return request
+    try:
+        with console.status("[bright_blue]Catching the song name...[/]", spinner="dots"):
+            again = transcriber.transcribe_song(audio)
+    except Exception as exc:
+        log.debug("Song re-transcription failed: %s", exc)
+        return request
+    from friday.voice.session import split_wake
+
+    woke, better = split_wake(again, wake)
+    better = better if woke else again
+    if better and re.search(r"(?i)\b(?:play|put on|start playing|song|gaana)\b", better):
+        if better != request:
+            log.info("Song request heard again: %r -> %r", request, better)
+        return better
+    return request
+
+
 def _owner_voice(audio, heard: str) -> bool:
     """Is this the boss speaking? Other voices are ignored once the boss has enrolled."""
     from friday.voice import speaker_id
@@ -343,6 +366,7 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                         continue
                 if not _owner_voice(getattr(mic, "last_audio", None), request):
                     continue
+                request = _song_request(transcriber, getattr(mic, "last_audio", None), request, wake)
                 mic.muted = True  # ignore the room while Friday works on it (except "Friday!")
                 try:
                     yield request
