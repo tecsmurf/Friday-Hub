@@ -4,6 +4,7 @@ Voice CLI: ``friday voice`` (talk to Friday), ``friday voice say``,
 """
 
 import logging
+import time
 from typing import Iterator
 
 import typer
@@ -153,6 +154,8 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
     original_say = speaker.say
     speaking = threading.Lock()
 
+    last_said = {"text": "", "at": 0.0}
+
     def say_muted(text: str) -> None:
         with speaking:
             was_muted = mic.muted
@@ -162,6 +165,7 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
             finally:
                 mic.flush()
                 mic.muted = was_muted
+                last_said.update(text=text, at=time.monotonic())
 
     speaker.say = say_muted
 
@@ -295,6 +299,9 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
             from friday.voice.session import refers_back
 
             for text in _hear(mic, transcriber, settings, once=False):
+                if time.monotonic() - last_said["at"] < 6 and _is_echo(text, last_said["text"]):
+                    console.print(Text(f"  (my own voice, ignored: {text})", style="dim"))
+                    continue  # the tail of her own sentence from the speakers
                 woke, request = split_wake(text, wake)
                 if not woke and getattr(transcriber, "last_original", "") and text != transcriber.last_original:
                     # Hindi: the translation may move "Friday" ("how is the weather today, Friday?"),

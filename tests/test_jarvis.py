@@ -322,7 +322,7 @@ def test_start_runs_requests_confirms_by_voice_and_speaks(assistant, monkeypatch
     jarvis.run_jarvis()
 
     said = " | ".join(spoken.said)
-    assert spoken.said[0].endswith("Friday is online.")
+    assert spoken.said[0].endswith("online and listening.")
     assert "Added todo" in said and "It's" in said
     assert "Should I cancel Dentist" in said and "Cancelled Dentist" in said
     assert "Marked 'buy milk' as done" in said

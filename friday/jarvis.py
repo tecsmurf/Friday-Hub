@@ -295,7 +295,7 @@ def run_jarvis(voice: bool = True, speak: bool = True, tick_seconds: int = 30, p
                 name = call_me()
             except Exception:
                 name = ""
-            conversation.reply(f"Good {part}{', ' + name if name else ''}. Friday is online.")
+            conversation.reply(f"Good {part}{', ' + name if name else ''}. I'm online and listening.")
             from friday.voice.winaudio import MUTED_WARNING, mic_muted
 
             if mic_muted():
