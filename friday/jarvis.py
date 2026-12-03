@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -224,6 +225,10 @@ def run_jarvis(voice: bool = True, speak: bool = True, tick_seconds: int = 30, p
             hour = datetime.now().hour
             part = "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
             conversation.reply(f"Good {part}. Friday is online.")
+            from friday.voice.winaudio import MUTED_WARNING, mic_muted
+
+            if mic_muted():
+                conversation.reply(MUTED_WARNING)
             for line in welcome_lines():
                 conversation.reply(line)
 
@@ -252,15 +257,76 @@ def start(
     quiet: bool = typer.Option(False, "--quiet", "-q", help="Don't speak; print and pop up only"),
     no_popups: bool = typer.Option(False, "--no-popups", help="No desktop popups for reminders"),
     tick: int = typer.Option(10, "--tick", min=5, help="Seconds between scheduler checks (timers are this precise)"),
+    orb: bool | None = typer.Option(None, "--orb/--no-orb", help="Show the glowing orb window (default: ui.orb)"),
 ):
     """Run Friday always-on: say "Friday, ..." any time; reminders and automations run too."""
     if sys.stdout is None or not sys.stdout.isatty():
         _log_to_file()
+    from friday.config import config
+
+    if orb is None:
+        orb = bool((config.get("ui", {}) or {}).get("orb", False))
+    kwargs = dict(voice=not no_voice, speak=not quiet, tick_seconds=tick, popups=not no_popups)
     try:
-        run_jarvis(voice=not no_voice, speak=not quiet, tick_seconds=tick, popups=not no_popups)
+        if orb and _run_with_orb(kwargs):
+            return
+        run_jarvis(**kwargs)
     except KeyboardInterrupt:
         console.print()
         show_info("Friday stopped.")
+
+
+def _run_with_orb(kwargs: dict) -> bool:
+    """Friday in the background, the orb window in front. False if no window can open."""
+    try:
+        from friday.ui.orb import Orb
+
+        window = Orb()
+    except Exception as exc:  # no display, or tkinter missing
+        log.warning("Can't show the orb: %s", exc)
+        show_info(f"Can't show the orb ({exc}); running without it.")
+        return False
+
+    def body():
+        try:
+            run_jarvis(**kwargs)
+        except Exception:
+            log.exception("Friday stopped with an error")
+        finally:
+            window.root.after(0, window.close)
+
+    threading.Thread(target=body, name="friday-jarvis", daemon=True).start()
+    window.run()  # closing the orb stops Friday
+    return True
+
+
+def orb_cmd(
+    demo: bool = typer.Option(False, "--demo", help="Just show the orb with pretend levels (nothing listens)"),
+    say: str = typer.Option("", "--say", help="Show the orb while Friday says this (English or Hindi)"),
+):
+    """Show Friday's orb. With --demo it cycles idle/listening/thinking/speaking."""
+    from friday.ui.orb import Orb, demo_source
+
+    if demo:
+        Orb(source=demo_source()).run()
+        return
+    window = Orb()
+    if say:
+        from friday.voice import levels
+        from friday.voice.speech import get_speaker
+
+        def speak():
+            time.sleep(0.6)
+            levels.set_mode("speaking", say)
+            try:
+                get_speaker().say(say)
+            finally:
+                levels.set_mode("idle", say)
+                time.sleep(1.5)
+                window.root.after(0, window.close)
+
+        threading.Thread(target=speak, daemon=True).start()
+    window.run()
 
 
 # ── Start at log-on ────────────────────────────────────────────────────
@@ -478,5 +544,6 @@ def setup(
 
 def register(app: typer.Typer) -> None:
     app.command("start")(start)
+    app.command("orb")(orb_cmd)
     app.command("setup")(setup)
     app.add_typer(autostart_app, name="autostart")

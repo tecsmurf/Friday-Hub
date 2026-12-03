@@ -137,7 +137,11 @@ class Microphone:
         if status:
             log.debug("audio status: %s", status)
         if not self.muted:
-            self._queue.put(indata[:, 0].copy())
+            block = indata[:, 0].copy()
+            self._queue.put(block)
+            from friday.voice import levels
+
+            levels.listening(levels.to_level(rms(block)))
 
     def __enter__(self) -> "Microphone":
         try:
@@ -188,9 +192,17 @@ class Transcriber:
     def __init__(self, model: str | None = None, language: str | None = None):
         from friday.config import config
 
+        from friday.voice import language as lang
+
         cfg = config.get("voice", {}) or {}
-        self.model_name = model or str(cfg.get("stt_model") or "base.en")
         self.language = language or str(cfg.get("language") or "en")
+        self.auto = (language or lang.mode()) == "auto"
+        self.last_original = ""
+        default_model = "small" if self.auto else "base.en"
+        self.model_name = model or str(cfg.get("stt_model") or default_model)
+        if self.auto and self.model_name.endswith(".en"):
+            # English-only models can't hear Hindi; use the multilingual one of the same size.
+            self.model_name = self.model_name[:-3]
         self.device = str(cfg.get("stt_device") or "cpu")
         self.compute_type = str(cfg.get("stt_compute_type") or "int8")
         self._model = None
@@ -211,12 +223,40 @@ class Transcriber:
         return self._model
 
     def transcribe(self, audio: np.ndarray) -> str:
+        """What was said, in English.
+
+        With ``voice.language: auto``, Hindi or Hinglish speech is translated
+        to English (so every English command works) and Friday remembers to
+        answer in Hindi.
+        """
+        from friday.voice import language as lang
+
         model = self.load()
-        segments, _info = model.transcribe(
-            audio, language=self.language or None, beam_size=5, condition_on_previous_text=False,
-            vad_filter=False)
+        if not self.auto:
+            segments, _info = model.transcribe(
+                audio, language=self.language or None, beam_size=5, condition_on_previous_text=False,
+                vad_filter=False)
+            text = " ".join(s.text.strip() for s in segments).strip()
+            return "" if is_phantom(text) else text
+
+        segments, info = model.transcribe(audio, language=None, beam_size=5, condition_on_previous_text=False,
+                                          vad_filter=False)
         text = " ".join(s.text.strip() for s in segments).strip()
-        return "" if is_phantom(text) else text
+        detected = getattr(info, "language", "en") or "en"
+        if detected in ("hi", "ur"):  # Whisper often labels spoken Hindi as Urdu
+            self.last_original = text
+            segments, _info = model.transcribe(audio, language="hi", task="translate", beam_size=5,
+                                               condition_on_previous_text=False, vad_filter=False)
+            english = " ".join(s.text.strip() for s in segments).strip()
+            if is_phantom(english):
+                return ""
+            lang.set_current("hi")
+            return english
+        self.last_original = text
+        if is_phantom(text):
+            return ""
+        lang.set_current("en")
+        return text
 
 
 def is_phantom(text: str) -> bool:

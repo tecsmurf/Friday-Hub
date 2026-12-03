@@ -61,7 +61,8 @@ def clean_command(text: str) -> str:
     # Whisper writes "6 p.m." / "6 P.M."; the time parser wants "6pm".
     text = re.sub(r"(\d)\s*([ap])\.?\s?m\b\.?", lambda m: f"{m.group(1)}{m.group(2).lower()}m", text, flags=re.I)
     text = text.strip(" ,;:-")
-    text = re.sub(r"[^\w)'\"]+$", "", text).strip()  # end punctuation and stray symbols ("is it? //")
+    # Devanagari vowel signs aren't \w, so keep that block too (else "हाँ" loses its ending).
+    text = re.sub(r"[^\wऀ-ॣ०-ॿ)'\"]+$", "", text).strip()  # end punctuation and stray symbols ("is it? //")
     text = re.sub(r"^(?:and|also|then|and then|oh and)[,\s]+", "", text, flags=re.I)
     text = re.sub(r"^(?:please|can you|could you|would you)\s+", "", text, flags=re.I)
     text = re.sub(r"[,\s]+please$", "", text, flags=re.I)
@@ -85,7 +86,9 @@ def parse_yes_no(text: str) -> bool | None:
         return False
     if _YES_RE.match(text):
         return True
-    return None
+    from friday.voice.language import hindi_yes_no
+
+    return hindi_yes_no(text)
 
 
 def voice_confirmer(reply: Callable[[str], None], hear: Callable[[], str], attempts: int = 2):
@@ -179,12 +182,18 @@ class Conversation:
     last_answer: str = ""
 
     def reply(self, message: str) -> None:
+        from friday.voice import language, levels
+
+        if message and language.current() == "hi" and language.mode() == "auto":
+            message = language.to_hindi(message)
         console.print(Text(f"  Friday: {message}", style="bright_cyan"))
+        levels.set_mode("speaking", message)
         if self.say_out_loud and message:
             try:
                 self.speaker.say(message)
             except Exception as exc:  # speech is a nicety; never lose the session over it
                 console.print(Text(f"  (couldn't speak: {exc})", style="dim"))
+        levels.set_mode("idle", message)
 
     def take(self, text: str) -> bool:
         """Handle one heard/typed request. Returns False to end the session."""
@@ -204,6 +213,9 @@ class Conversation:
             self.reply(self.last_answer or "I haven't said anything yet.")
             return True
         console.print(Text(f"  You: {command}", style="bold"))
+        from friday.voice import levels
+
+        levels.set_mode("thinking", command)
         try:
             answer = (self.handler or handle)(command, say=self.reply)
         except Exception as exc:

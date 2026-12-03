@@ -1,4 +1,4 @@
-"""
+﻿"""
 Text-to-speech: Friday talks back.
 
 Engines, picked by ``voice.tts_engine`` (default ``auto``):
@@ -164,6 +164,160 @@ class SystemSpeaker(Speaker):
         return [line.strip() for line in out.stdout.splitlines() if line.strip()]
 
 
+# ── Piper: natural local voices, English and Hindi ─────────────────────
+
+PIPER_VOICES_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main"
+DEFAULT_PIPER = {"english": "en_US-amy-medium", "hindi": "hi_IN-priyamvada-medium"}
+_DEVANAGARI_RE = re.compile(r"[ऀ-ॿ]")
+
+
+def is_hindi(text: str) -> bool:
+    """True when the text is mostly written in Devanagari."""
+    letters = [c for c in text if c.isalpha()]
+    if not letters:
+        return False
+    return sum(1 for c in letters if _DEVANAGARI_RE.match(c)) >= len(letters) * 0.4
+
+
+def piper_voice_dir():
+    from friday.config import ROOT_DIR
+
+    path = ROOT_DIR / "data" / "voices"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def piper_voice_url(name: str) -> str:
+    """Download folder of a voice like ``hi_IN-priyamvada-medium`` in rhasspy/piper-voices."""
+    locale, speaker, quality = name.split("-", 2)
+    return f"{PIPER_VOICES_URL}/{locale.split('_')[0]}/{locale}/{speaker}/{quality}"
+
+
+def piper_voice_names() -> dict:
+    from friday.config import config
+
+    cfg = (config.get("voice", {}) or {}).get("piper", {}) or {}
+    return {lang: str(cfg.get(lang) or default) for lang, default in DEFAULT_PIPER.items()}
+
+
+def piper_model_path(name: str):
+    return piper_voice_dir() / f"{name}.onnx"
+
+
+def download_piper_voice(name: str, progress=None):
+    """Fetch a Piper voice (model + config) once; returns the model path."""
+    import httpx
+
+    model = piper_model_path(name)
+    for suffix in (".onnx.json", ".onnx"):
+        target = model.with_name(name + suffix)
+        if target.exists() and target.stat().st_size > 0:
+            continue
+        url = f"{piper_voice_url(name)}/{name}{suffix}"
+        if progress:
+            progress(f"Downloading voice {name}{suffix}...")
+        tmp = target.with_suffix(target.suffix + ".part")
+        with httpx.stream("GET", url, follow_redirects=True, timeout=120) as resp:
+            resp.raise_for_status()
+            with open(tmp, "wb") as fh:
+                for chunk in resp.iter_bytes(1 << 16):
+                    fh.write(chunk)
+        tmp.replace(target)
+    return model
+
+
+class PiperSpeaker(Speaker):
+    """Piper neural voices (local, free): one English and one Hindi voice.
+
+    Hindi text (Devanagari) is read by the Hindi voice, everything else by the
+    English one. Audio is played through sounddevice so its loudness can drive
+    the orb UI.
+    """
+
+    name = "piper"
+
+    def __init__(self, voice: str = "", rate: int | None = None, download: bool = False):
+        import importlib.util
+
+        if not importlib.util.find_spec("piper") or not importlib.util.find_spec("sounddevice"):
+            raise RuntimeError("piper-tts isn't installed (pip install piper-tts)")
+        self.names = piper_voice_names()
+        if voice:  # voice.tts_voice can name a Piper voice for English
+            if re.match(r"^[a-z]{2}_[A-Z]{2}-", voice):
+                self.names["english"] = voice
+        for name in self.names.values():
+            if not piper_model_path(name).exists():
+                if not download:
+                    raise RuntimeError(f"Piper voice {name} isn't downloaded yet (run: friday voice setup)")
+                download_piper_voice(name)
+        self.rate = rate
+        self._voices: dict = {}
+        import threading
+
+        self._lock = threading.Lock()
+
+    def _voice(self, lang: str):
+        if lang not in self._voices:
+            from piper import PiperVoice
+
+            self._voices[lang] = PiperVoice.load(str(piper_model_path(self.names[lang])))
+        return self._voices[lang]
+
+    def _syn_config(self):
+        try:
+            from piper import SynthesisConfig
+        except ImportError:  # older piper-tts
+            return None
+        # Faster speech = shorter phonemes. 185 wpm is Piper's natural pace.
+        scale = DEFAULT_RATE / self.rate if self.rate else 1.0
+        return SynthesisConfig(length_scale=max(0.6, min(1.6, scale)))
+
+    def synthesize(self, text: str):
+        """(float32 mono audio, sample rate) for ``text``."""
+        import numpy as np
+
+        lang = "hindi" if is_hindi(text) else "english"
+        voice = self._voice(lang)
+        chunks = []
+        cfg = self._syn_config()
+        for chunk in (voice.synthesize(text, syn_config=cfg) if cfg else voice.synthesize(text)):
+            chunks.append(chunk.audio_float_array)
+        audio = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
+        return audio.astype(np.float32), voice.config.sample_rate
+
+    def say(self, text: str) -> None:
+        if not text.strip():
+            return
+        audio, rate = self.synthesize(text)
+        with self._lock:
+            play_with_levels(audio, rate)
+
+    def voices(self) -> list[str]:
+        return [f"{lang}: {name}" for lang, name in self.names.items()]
+
+
+def play_with_levels(audio, rate: int, block_seconds: float = 0.03) -> None:
+    """Play audio and publish its loudness for the orb while it plays."""
+    import numpy as np
+    import sounddevice as sd
+
+    from friday.voice import levels
+
+    if audio.size == 0:
+        return
+    block = max(1, int(rate * block_seconds))
+    levels.set_mode("speaking")
+    try:
+        with sd.OutputStream(samplerate=rate, channels=1, dtype="float32", blocksize=block) as out:
+            for start in range(0, audio.size, block):
+                piece = audio[start:start + block]
+                levels.speaking(levels.to_level(float(np.sqrt(np.mean(piece * piece)))))
+                out.write(piece.reshape(-1, 1))
+    finally:
+        levels.speaking(0.0)
+        levels.set_mode("idle")
+
+
 def get_speaker(engine: str | None = None, voice: str | None = None, rate: int | None = None) -> Speaker:
     """Build the configured speaker, falling back to silence if none works."""
     from friday.config import config
@@ -173,10 +327,11 @@ def get_speaker(engine: str | None = None, voice: str | None = None, rate: int |
     voice = voice if voice is not None else str(cfg.get("tts_voice") or "")
     rate = rate or int(cfg.get("tts_rate") or DEFAULT_RATE)
 
-    order = {"auto": [Pyttsx3Speaker, SystemSpeaker], "pyttsx3": [Pyttsx3Speaker],
-             "system": [SystemSpeaker], "none": []}.get(engine)
+    order = {"auto": [PiperSpeaker, Pyttsx3Speaker, SystemSpeaker], "piper": [PiperSpeaker, Pyttsx3Speaker,
+                                                                             SystemSpeaker],
+             "pyttsx3": [Pyttsx3Speaker], "system": [SystemSpeaker], "none": []}.get(engine)
     if order is None:
-        raise ValueError(f"Unknown voice.tts_engine {engine!r}; use auto, pyttsx3, system or none")
+        raise ValueError(f"Unknown voice.tts_engine {engine!r}; use auto, piper, pyttsx3, system or none")
     for cls in order:
         try:
             return cls(voice=voice, rate=rate)
