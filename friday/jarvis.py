@@ -361,7 +361,8 @@ def _run_with_orb(kwargs: dict) -> bool:
     def body():
         try:
             run_jarvis(**kwargs)
-        except Exception:
+            log.info("Friday's listening loop ended")
+        except BaseException:
             log.exception("Friday stopped with an error")
         finally:
             window.root.after(0, window.close)

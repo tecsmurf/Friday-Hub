@@ -86,7 +86,7 @@ class Orb:
         self.menu.add_command(label="Hide orb (Friday keeps listening)", command=self.hide)
         self.menu.add_command(label="Show/hide caption", command=self._toggle_caption)
         self.menu.add_separator()
-        self.menu.add_command(label="Quit Friday", command=self.close)
+        self.menu.add_command(label="Quit Friday", command=self._quit_from_menu)
         self.canvas.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))
         self.root.bind("<Escape>", lambda e: self.hide())
         self.closed = False
@@ -112,6 +112,12 @@ class Orb:
 
     def _toggle_caption(self):
         self.show_caption = not self.show_caption
+
+    def _quit_from_menu(self):
+        import logging
+
+        logging.getLogger(__name__).info("Quit Friday chosen from the orb's menu")
+        self.close()
 
     def close(self):
         self.closed = True
