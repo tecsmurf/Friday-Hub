@@ -156,6 +156,13 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
             follow_until = 0.0
             for text in _hear(mic, transcriber, settings, once=False):
                 woke, request = split_wake(text, wake)
+                if not woke and getattr(transcriber, "last_original", "") and text != transcriber.last_original:
+                    # Hindi: the translation may move "Friday" ("how is the weather today, Friday?"),
+                    # so look for the wake word in what was actually said.
+                    from friday.voice.session import strip_wake_anywhere
+
+                    if split_wake(transcriber.last_original, wake)[0]:
+                        woke, request = True, strip_wake_anywhere(text, wake)
                 if not woke and _clock() <= follow_until:
                     # A follow-up right after Friday answered doesn't need the wake word.
                     from friday.voice.session import clean_command

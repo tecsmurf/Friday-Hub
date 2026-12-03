@@ -24,7 +24,8 @@ from friday.display import console
 
 _FILLERS = r"(?:hey|hi|hello|ok|okay|yo|oh|um|uh|so|and)"
 # Ways Whisper may write "Friday" when it is said as a name.
-_WAKE_VARIANTS = ("friday", "fri day", "fry day", "fryday", "frieday", "fridays", "friday's")
+_WAKE_VARIANTS = ("friday", "fri day", "fry day", "fryday", "frieday", "fridays", "friday's",
+                  "फ्राइडे", "फ़्राइडे", "फ्राईडे", "फ्रायडे", "फ्राइडेय", "فرائیڈے")
 _EXIT_RE = re.compile(r"^(?:(?:ok(?:ay)?|thanks?|thank you)[, ]+)?(?:goodbye|good bye|bye(?: bye)?|exit|quit|"
                       r"stop listening|that'?s all|that is all|go to sleep|we'?re done|see you(?: later)?)"
                       r"(?:[, ]+(?:friday|thanks?|thank you))?$", re.I)
@@ -41,7 +42,7 @@ def wake_pattern(wake_word: str = "friday") -> re.Pattern:
     if wake_word.lower().strip() == "friday":
         words.update(_WAKE_VARIANTS)
     alts = "|".join(re.escape(w).replace(r"\ ", r"\s*") for w in sorted(words, key=len, reverse=True))
-    return re.compile(rf"^\W*(?:{_FILLERS}\W+){{0,2}}(?:{alts})\b\W*(.*)$", re.I | re.S)
+    return re.compile(rf"^\W*(?:{_FILLERS}\W+){{0,2}}(?:{alts})(?![\w\u0900-\u097f])\W*(.*)$", re.I | re.S)
 
 
 def split_wake(text: str, wake_word: str = "friday") -> tuple[bool, str]:
@@ -53,6 +54,14 @@ def split_wake(text: str, wake_word: str = "friday") -> tuple[bool, str]:
     if not match:
         return False, ""
     return True, clean_command(match.group(1))
+
+
+def strip_wake_anywhere(text: str, wake_word: str = "friday") -> str:
+    """Drop the wake word wherever a translation put it ("how is the weather today, Friday?")."""
+    words = {wake_word.lower()} | (set(_WAKE_VARIANTS) if wake_word.lower() == "friday" else set())
+    alts = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+    text = re.sub(rf"(?:,?\s*\b(?:on|hey|hi|o|oh)\s+)?\b(?:{alts})(?![\w\u0900-\u097f]),?", " ", text, flags=re.I)
+    return clean_command(text)
 
 
 def clean_command(text: str) -> str:

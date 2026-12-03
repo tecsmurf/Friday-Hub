@@ -10,6 +10,7 @@ downloaded once on first use (or by ``friday voice setup``) and cached.
 """
 
 import logging
+import os
 import queue
 from dataclasses import dataclass
 from typing import Iterable, Iterator
@@ -203,8 +204,9 @@ class Transcriber:
         if self.auto and self.model_name.endswith(".en"):
             # English-only models can't hear Hindi; use the multilingual one of the same size.
             self.model_name = self.model_name[:-3]
-        self.device = str(cfg.get("stt_device") or "cpu")
+        self.device = str(cfg.get("stt_device") or "cpu").lower()
         self.compute_type = str(cfg.get("stt_compute_type") or "int8")
+        self.cpu_threads = int(cfg.get("stt_cpu_threads") or min(8, max(4, (os.cpu_count() or 4) // 2)))
         self._model = None
 
     def load(self):
@@ -214,13 +216,44 @@ class Transcriber:
             except ImportError as exc:
                 raise VoiceUnavailable(
                     "Speech recognition isn't installed. Run: pip install -e \".[voice]\"") from exc
+            if self.device in ("auto", "cuda"):
+                if gpu_available():
+                    try:
+                        # int8 weights with float16 maths: fast and small enough to share a 4 GB GPU with Ollama.
+                        compute = self.compute_type if self.compute_type != "int8" else "int8_float16"
+                        self._model = WhisperModel(self.model_name, device="cuda", compute_type=compute)
+                        self.device = "cuda"
+                        return self._model
+                    except Exception as exc:
+                        log.warning("Speech recognition can't use the GPU (%s); using the CPU", exc)
+                self.device = "cpu"
             try:
-                self._model = WhisperModel(self.model_name, device=self.device, compute_type=self.compute_type)
+                self._model = WhisperModel(self.model_name, device=self.device, compute_type=self.compute_type,
+                                           cpu_threads=self.cpu_threads)
             except Exception as exc:
                 raise VoiceUnavailable(
                     f"Couldn't load the speech model '{self.model_name}': {exc}. The first run downloads it, "
                     "so check your internet connection (or run `friday voice setup`).") from exc
         return self._model
+
+    @staticmethod
+    def _english_or_hindi(model, audio: np.ndarray) -> str:
+        """"en" or "hi", whichever Whisper finds likelier (Urdu counts as Hindi: spoken, they're the same).
+
+        Only these two are allowed, so background noise can't come out as Korean or Welsh.
+        """
+        probs: dict = {}
+        try:
+            _lang, _p, all_probs = model.detect_language(audio)
+            probs = dict(all_probs)
+        except Exception:  # older faster-whisper: take it from a transcription's info
+            try:
+                _segs, info = model.transcribe(audio, language=None, beam_size=1)
+                probs = dict(getattr(info, "all_language_probs", None) or [(info.language, 1.0)])
+            except Exception as exc:
+                log.debug("Language detection failed: %s", exc)
+        hindi = probs.get("hi", 0.0) + probs.get("ur", 0.0)
+        return "hi" if hindi > probs.get("en", 0.0) else "en"
 
     def transcribe(self, audio: np.ndarray) -> str:
         """What was said, in English.
@@ -239,11 +272,11 @@ class Transcriber:
             text = " ".join(s.text.strip() for s in segments).strip()
             return "" if is_phantom(text) else text
 
-        segments, info = model.transcribe(audio, language=None, beam_size=5, condition_on_previous_text=False,
-                                          vad_filter=False)
+        detected = self._english_or_hindi(model, audio)
+        segments, _info = model.transcribe(audio, language=detected, beam_size=5, condition_on_previous_text=False,
+                                           vad_filter=False)
         text = " ".join(s.text.strip() for s in segments).strip()
-        detected = getattr(info, "language", "en") or "en"
-        if detected in ("hi", "ur"):  # Whisper often labels spoken Hindi as Urdu
+        if detected == "hi":
             self.last_original = text
             segments, _info = model.transcribe(audio, language="hi", task="translate", beam_size=5,
                                                condition_on_previous_text=False, vad_filter=False)
@@ -257,6 +290,32 @@ class Transcriber:
             return ""
         lang.set_current("en", text)
         return text
+
+
+def _add_nvidia_dlls() -> None:
+    """Make pip's NVIDIA libraries (nvidia-cublas-cu12, nvidia-cudnn-cu12) findable on Windows."""
+    import glob
+    import sys
+
+    for path in glob.glob(os.path.join(sys.prefix, "Lib", "site-packages", "nvidia", "*", "bin")):
+        try:
+            os.add_dll_directory(path)
+        except (OSError, AttributeError):
+            continue
+        if path not in os.environ.get("PATH", ""):
+            os.environ["PATH"] = path + os.pathsep + os.environ.get("PATH", "")
+
+
+def gpu_available() -> bool:
+    """True when an NVIDIA GPU and the CUDA libraries Whisper needs are present."""
+    try:
+        if os.name == "nt":
+            _add_nvidia_dlls()
+        import ctranslate2
+
+        return ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        return False
 
 
 def is_phantom(text: str) -> bool:

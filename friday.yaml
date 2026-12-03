@@ -184,7 +184,7 @@ voice:
   # language: auto = English, Hindi and Hinglish (multilingual model; Hindi is answered in Hindi)
   stt_model: small
   language: auto
-  stt_device: cpu                # "cuda" with an NVIDIA GPU
+  stt_device: auto               # auto = NVIDIA GPU when available (pip install nvidia-cublas-cu12 nvidia-cudnn-cu12), else cpu
   stt_compute_type: int8
   mic_device: ""                 # "" = system default; a number or name from `friday voice status`
   energy_threshold: 0            # 0 = measure the room's noise at start
