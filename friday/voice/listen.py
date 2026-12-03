@@ -250,12 +250,12 @@ class Transcriber:
             english = " ".join(s.text.strip() for s in segments).strip()
             if is_phantom(english):
                 return ""
-            lang.set_current("hi")
+            lang.set_current("hi", text)
             return english
         self.last_original = text
         if is_phantom(text):
             return ""
-        lang.set_current("en")
+        lang.set_current("en", text)
         return text
 
 

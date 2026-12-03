@@ -254,6 +254,10 @@ from friday.assistant.shortcuts import register as _register_shortcuts  # noqa: 
 
 _register_shortcuts(app)
 
+from friday.brain.cli import register as _register_brain  # noqa: E402
+
+_register_brain(app)
+
 
 def main():
     app()

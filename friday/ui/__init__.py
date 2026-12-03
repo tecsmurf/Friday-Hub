@@ -1,1 +1,1 @@
-﻿"""Friday's desktop UI (the orb)."""
+"""Friday's desktop UI (the orb)."""

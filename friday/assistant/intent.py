@@ -29,7 +29,7 @@ KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "rese
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
          "remind_on_start", "list_reminders", "cancel_reminder", "next_event", "reschedule", "list_add", "list_show",
-         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap", "snooze", "stopwatch", "habit")
+         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap", "snooze", "stopwatch", "habit", "brain_feedback")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -278,8 +278,20 @@ _RULES_ONLY = {"habit", "list_add", "list_remove", "quick", "occasion", "expense
                "snooze", "smalltalk", "power", "dial", "set_volume", "close_app", "list_clear", "reschedule"}
 
 
+_FEEDBACK_BAD_RE = re.compile(r"^(?:no[, ]+)?(?:that'?s|that is|you'?re|you are|this is)\s+(?:wrong|not right|incorrect|"
+                              r"not correct)(?:[,.;:\s]+(?:it'?s|it is|the (?:right|correct) answer is|actually)?\s*(.+))?$",
+                              re.I)
+_FEEDBACK_GOOD_RE = re.compile(r"^(?:good|great|perfect|nice|correct|right) (?:answer|job|one)$|^that'?s (?:right|correct)"
+                               r"$|^well done$", re.I)
+
+
 def _more_commands(raw: str, now: datetime | None) -> Intent | None:
     """Lists, reminders management, next appointment, rescheduling, calls, power and small talk."""
+    m = _FEEDBACK_BAD_RE.match(raw)
+    if m:
+        return Intent("brain_feedback", action="bad", title=(m.group(1) or "").strip(" ."))
+    if _FEEDBACK_GOOD_RE.match(raw):
+        return Intent("brain_feedback", action="good")
     m = _OCCASION_RE.match(raw)
     if m:
         who = re.sub(r"^my\s+", "", m.group("who").strip(), flags=re.I)

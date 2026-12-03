@@ -244,9 +244,59 @@ def _notes_context(text: str) -> str:
     return "\nThings the user asked you to remember (use them if relevant): " + "; ".join(n.text for n in notes)
 
 
+def _ctx_add(kind: str, text: str) -> None:
+    try:
+        from friday.brain import context as ctx
+
+        ctx.add(kind, text, source="said")
+    except Exception as exc:  # memory is a bonus
+        import logging
+
+        logging.getLogger(__name__).info("Couldn't save to memory: %s", exc)
+
+
+def _ctx_search(query: str, min_score: float = 0.5) -> list:
+    try:
+        from friday.brain import context as ctx
+
+        return ctx.search(query, limit=5, min_score=min_score)
+    except Exception:
+        return []
+
+
+def _ctx_spoken(mem) -> str:
+    """A memory in words fit to say back to the user."""
+    import re
+
+    text = re.sub(r"^The user asked you to remember:\s*", "", mem.text)
+    text = re.sub(r"^The user says: I\b", "you", text)
+    text = re.sub(r"^The user's\b", "your", text)
+    text = re.sub(r"^The user is\b", "you're", text)
+    text = re.sub(r"^Q: .*? A: ", "", text)
+    return text
+
+
 async def chat_answer(text: str) -> str:
-    """A short spoken-style answer from the LLM (Ollama, then OpenRouter)."""
+    """A short spoken-style answer.
+
+    Goes through Friday's smart brain (two models, web search, shared memory);
+    falls back to one plain model call if that fails.
+    """
     from friday.models import router as model_router
+
+    try:
+        from friday.brain import context as ctx
+        from friday.brain import smart
+        from friday.voice import language
+
+        ctx.learn_from(text)
+        lang = language.current() if language.mode() == "auto" else "en"
+        result = await smart.answer(text, lang=lang, original=language.original() if lang == "hi" else "")
+        return result.text
+    except Exception as exc:
+        import logging
+
+        logging.getLogger(__name__).info("Smart answer failed (%s); asking the model directly", exc)
 
     response = await model_router.chat(
         messages=[{"role": "system", "content": _CHAT_SYSTEM.format(today=f"{datetime.now():%A %d %B %Y, %H:%M}")
@@ -375,22 +425,33 @@ def do_everyday(intent):
                 console.print(Text(f"  {title}."))
         elif intent.kind == "note_add":
             extras.add_note(intent.title)
+            _ctx_add("fact", f"The user asked you to remember: {intent.title}")
             _ok(f"I'll remember that {intent.title}.")
         elif intent.kind == "note_find":
             notes = extras.find_notes(intent.title)
-            if not notes:
+            memories = [m for m in _ctx_search(intent.title)
+                        if not any(n.text.lower() in m.text.lower() for n in notes)]
+            if not notes and not memories:
                 console.print(Text("  I don't have anything noted about that."))
             for note in notes:
                 console.print(Text(f"  You told me {note.text} ({note.created[:10]})."))
+            for mem in memories[:3]:
+                console.print(Text(f"  I remember: {_ctx_spoken(mem)} ({mem.created[:10]})."))
         elif intent.kind == "note_forget":
             matches = extras.find_notes(intent.title)
-            if not matches:
+            memories = _ctx_search(intent.title, min_score=0.6)
+            if not matches and not memories:
                 _fail("I don't have a note about that.")
-            if not _confirm(f"forget {len(matches)} note{'s' if len(matches) > 1 else ''}: "
-                            + "; ".join(n.text for n in matches)):
+            items = [n.text for n in matches] + [_ctx_spoken(m) for m in memories]
+            if not _confirm(f"forget {len(items)} thing{'s' if len(items) > 1 else ''}: " + "; ".join(items)):
                 show_info("Okay, I'll keep it.")
                 return
-            extras.forget_notes(intent.title)
+            if matches:
+                extras.forget_notes(intent.title)
+            if memories:
+                from friday.brain import context as ctx
+
+                ctx.forget([m.id for m in memories])
             _ok("Forgotten.")
         elif intent.kind == "timer":
             if not intent.duration:
@@ -812,6 +873,10 @@ def run_intent(intent, text: str) -> None:
         show_free(intent.when, intent.duration)
     elif intent.kind == "chat":
         do_chat(text)
+    elif intent.kind == "brain_feedback":
+        from friday.brain import smart
+
+        console.print(Text("  " + smart.feedback(intent.action == "good", intent.title or "")))
     elif intent.kind == "ticket":
         do_ticket(intent, text)
     elif intent.kind in ("weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play"):

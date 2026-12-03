@@ -1,4 +1,4 @@
-﻿"""
+"""
 English and Hindi.
 
 With ``voice.language: auto`` Friday listens with a multilingual Whisper
@@ -16,7 +16,7 @@ import threading
 log = logging.getLogger(__name__)
 
 _lock = threading.Lock()
-_current = {"lang": "en"}
+_current = {"lang": "en", "original": ""}
 
 # Short replies Friday says a lot; no model needed for these.
 _HINDI = {
@@ -46,9 +46,16 @@ def mode() -> str:
     return "auto" if lang in ("auto", "multi", "en+hi", "hi+en", "hinglish") else lang
 
 
-def set_current(lang: str) -> None:
+def set_current(lang: str, original: str = "") -> None:
     with _lock:
         _current["lang"] = "hi" if lang == "hi" else "en"
+        _current["original"] = original
+
+
+def original() -> str:
+    """What was actually said last (Hindi before translation)."""
+    with _lock:
+        return _current["original"]
 
 
 def current() -> str:
@@ -69,6 +76,10 @@ def to_hindi(message: str, timeout: float = 20.0) -> str:
     """Hindi version of a reply, or the original when no model is reachable."""
     if not message.strip():
         return message
+    from friday.voice.speech import is_hindi
+
+    if is_hindi(message):
+        return message
     fixed = _HINDI.get(message.strip().lower())
     if fixed:
         return fixed
@@ -78,7 +89,7 @@ def to_hindi(message: str, timeout: float = 20.0) -> str:
               "Hindi in Devanagari script. Keep names, numbers, times and app names as they are. "
               "Reply with only the translation, nothing else.\n\n" + message)
     try:
-        text = asyncio.run(asyncio.wait_for(quick_prompt(prompt, role="brain"), timeout))
+        text = asyncio.run(asyncio.wait_for(quick_prompt(prompt, role="hindi"), timeout))
     except Exception as exc:
         log.info("Couldn't translate the reply to Hindi: %s", exc)
         return message

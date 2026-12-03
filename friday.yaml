@@ -18,6 +18,12 @@ models:
     temperature: 0.2
     max_tokens: 2048
 
+  hindi:                         # Hindi/Hinglish answers and English<->Hindi translation
+    ollama: ${OLLAMA_HINDI_MODEL:-gemma3:4b}
+    openrouter: ${OPENROUTER_HINDI_MODEL:-google/gemma-3-27b-it}
+    temperature: 0.4
+    max_tokens: 1024
+
 agents:
   claude-code:
     name: Claude Code
@@ -175,8 +181,9 @@ desktop:
 voice:
   # Speech recognition (offline, faster-whisper). Bigger = more accurate, slower:
   # tiny.en | base.en | small.en | medium.en (or tiny/base/small/... for other languages)
-  stt_model: base.en
-  language: en
+  # language: auto = English, Hindi and Hinglish (multilingual model; Hindi is answered in Hindi)
+  stt_model: small
+  language: auto
   stt_device: cpu                # "cuda" with an NVIDIA GPU
   stt_compute_type: int8
   mic_device: ""                 # "" = system default; a number or name from `friday voice status`
@@ -186,11 +193,17 @@ voice:
   listen_timeout_seconds: 8      # push-to-talk gives up if you don't speak
   wake_word: friday              # for `friday voice --wake`
   follow_up_seconds: 5           # after an answer, a follow-up needs no "Friday" for this long (0 = off)
-  # Speech output: auto (pyttsx3, then the OS voice) | pyttsx3 | system | none
-  tts_engine: auto
+  # Speech output: auto (Piper if downloaded, then pyttsx3, then the OS voice) | piper | pyttsx3 | system | none
+  tts_engine: piper
   tts_voice: ""                  # part of a voice name, e.g. "Zira" or "David" on Windows
   tts_rate: 185                  # words per minute
   speak_notifications: false     # also read reminders aloud from `friday daemon`
+  piper:                         # free local neural voices (downloaded by `friday voice setup`)
+    english: en_US-amy-medium
+    hindi: hi_IN-priyamvada-medium
+
+ui:
+  orb: true                      # `friday start` shows the glowing orb (or pass --orb / --no-orb)
 
 learning:
   enabled: true

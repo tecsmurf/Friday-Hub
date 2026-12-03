@@ -1,4 +1,4 @@
-﻿"""
+"""
 Text-to-speech: Friday talks back.
 
 Engines, picked by ``voice.tts_engine`` (default ``auto``):
