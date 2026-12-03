@@ -181,9 +181,10 @@ desktop:
 voice:
   # Speech recognition (offline, faster-whisper). Bigger = more accurate, slower:
   # tiny.en | base.en | small.en | medium.en (or tiny/base/small/... for other languages)
-  # language: auto = English, Hindi and Hinglish (multilingual model; Hindi is answered in Hindi)
+  # language: auto = understands English, Hindi and Hinglish (multilingual model)
   stt_model: small
   language: auto
+  reply_language: en             # en = always answer in English; auto = answer Hindi in Hindi
   stt_device: auto               # auto = NVIDIA GPU when available (pip install nvidia-cublas-cu12 nvidia-cudnn-cu12), else cpu
   stt_compute_type: int8
   mic_device: ""                 # "" = system default; a number or name from `friday voice status`

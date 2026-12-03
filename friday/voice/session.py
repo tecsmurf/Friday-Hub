@@ -13,7 +13,8 @@ Two ways to talk:
 
 import asyncio
 import re
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 from typing import Callable, Iterator
 
 import click
@@ -34,7 +35,7 @@ _REPEAT_RE = re.compile(r"^(?:repeat(?: that| it)?|say (?:that|it) again|what di
                         r"pardon(?: me)?|sorry\?? what)$", re.I)
 # How a command that failed (and printed why) ends.
 _STOPS = tuple({SystemExit, click.exceptions.Exit, click.exceptions.Abort, typer.Exit, typer.Abort})
-_SLOW_KINDS = ("research", "web_task", "routine", "agent_task", "ticket")
+_SLOW_KINDS = ("research", "web_task", "routine", "agent_task", "ticket", "learn")
 
 
 def wake_pattern(wake_word: str = "friday") -> re.Pattern:
@@ -190,7 +191,7 @@ def handle(text: str, understand=None, run_intent=None, say: Callable[[str], Non
         return _spoken_todos()
     if intent.kind in ("agenda", "briefing"):
         return to_speech(printed, limit=600)
-    if intent.kind in ("shortcut", "plan_day", "help", "updates"):
+    if intent.kind in ("shortcut", "plan_day", "help", "updates", "learn", "build_app"):
         return to_speech(printed, limit=800) or "Done."
     if intent.kind in ("news", "note_find", "recap"):
         return to_speech(printed, limit=600) or "Done."
@@ -210,11 +211,18 @@ class Conversation:
     handler: Callable[..., str] | None = None  # default: handle()
     always_on: bool = False  # "goodbye" goes back to waiting instead of ending
     last_answer: str = ""
+    # Set by a barge-in: the request being worked on is dropped (its answer is never spoken).
+    interrupt: threading.Event = field(default_factory=threading.Event)
+    _task: int = 0
 
     def reply(self, message: str) -> None:
         from friday.voice import language, levels
+        from friday.voice.speech import STOP
 
-        if message and language.current() == "hi" and language.mode() == "auto":
+        if STOP.is_set():
+            return  # interrupted: don't talk over the boss
+
+        if message and language.current() == "hi" and language.replies_in_hindi():
             message = language.to_hindi(message)
         console.print(Text(f"  Friday: {message}", style="bright_cyan"))
         levels.set_mode("speaking", message)
@@ -242,14 +250,37 @@ class Conversation:
         if _REPEAT_RE.match(command.rstrip("?")):
             self.reply(self.last_answer or "I haven't said anything yet.")
             return True
+        from friday.voice.speech import STOP
+
+        STOP.clear()  # a new request: she may talk again
+        self.interrupt.clear()
         console.print(Text(f"  You: {command}", style="bold"))
         from friday.voice import levels
 
         levels.set_mode("thinking", command)
-        try:
-            answer = (self.handler or handle)(command, say=self.reply)
-        except Exception as exc:
-            answer = f"Sorry, something went wrong: {exc}"
+        self._task += 1
+        task = self._task
+        result: dict = {}
+
+        def say(message: str) -> None:  # progress lines ("On it...") only while this request is current
+            if task == self._task:
+                self.reply(message)
+
+        def work() -> None:
+            try:
+                result["answer"] = (self.handler or handle)(command, say=say)
+            except Exception as exc:
+                result["answer"] = f"Sorry, something went wrong: {exc}"
+
+        worker = threading.Thread(target=work, name=f"friday-request-{task}", daemon=True)
+        worker.start()
+        while worker.is_alive():
+            worker.join(0.1)
+            if self.interrupt.is_set():  # "Friday!" mid-task: leave it running in the background, unheard
+                self._task += 1
+                levels.set_mode("listening", "Yes, boss?")
+                return True
+        answer = result.get("answer", "")
         self.last_answer = answer
         self.reply(answer)
         return True

@@ -71,6 +71,14 @@ def remember_cmd(text: list[str] = typer.Argument(..., help="A fact about you, e
     show_info("Got it.")
 
 
+@brain_app.command("learn")
+def learn_cmd(topic: list[str] = typer.Argument(..., help="What to learn about, e.g. electric cars in India")):
+    """Read about a topic online and remember it (also: "Friday, go on the internet and learn about ...")."""
+    from friday.assistant.cli import do_learn
+
+    do_learn(" ".join(topic))
+
+
 @brain_app.command("status")
 def status_cmd():
     """Which model does what, and how each route has been rated."""

@@ -235,6 +235,73 @@ def play_url(query: str, service: str = "youtube") -> str:
     return f"https://www.youtube.com/results?search_query={quote_plus(query)}"
 
 
+_BROWSER_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+               "Chrome/130.0 Safari/537.36")
+
+
+def youtube_first_video(query: str, timeout: float = 10) -> tuple[str, str] | None:
+    """(watch URL, title) of YouTube's top result for ``query``, or None. Read-only; no account needed."""
+    import json
+    import re
+
+    import httpx
+
+    try:
+        r = httpx.get("https://www.youtube.com/results", params={"search_query": query},
+                      headers={"User-Agent": _BROWSER_UA, "Accept-Language": "en"}, cookies={"CONSENT": "YES+1"},
+                      timeout=timeout, follow_redirects=True)
+    except httpx.HTTPError:
+        return None
+    m = re.search(r'"videoRenderer":\{"videoId":"([\w-]{11})".*?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"',
+                  r.text, re.S)
+    if not m:
+        ids = re.findall(r'"videoId":"([\w-]{11})"', r.text)
+        return (f"https://www.youtube.com/watch?v={ids[0]}", query) if ids else None
+    try:
+        title = json.loads(f'"{m.group(2)}"')
+    except ValueError:
+        title = query
+    return f"https://www.youtube.com/watch?v={m.group(1)}", title
+
+
+def spotify_app() -> bool:
+    """Whether the Spotify desktop app (Store or installer) is on this PC."""
+    import os
+    import shutil
+    import sys
+    from pathlib import Path
+
+    if sys.platform != "win32":
+        return bool(shutil.which("spotify"))
+    if (Path(os.environ.get("APPDATA", "")) / "Spotify" / "Spotify.exe").exists():
+        return True
+    try:
+        import winreg
+
+        winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, r"spotify\shell\open\command").Close()
+        return True
+    except OSError:
+        return False
+
+
+def play(query: str, service: str = "youtube") -> tuple[str, str]:
+    """(what to open, what to say) to actually start ``query`` playing."""
+    from urllib.parse import quote
+
+    if service == "spotify":
+        if spotify_app():
+            # spotify:search: opens the results; Enter-free autoplay needs the app's own "play" URI.
+            return f"spotify:search:{quote_plus(query)}", f"Opening {query} in Spotify."
+        return (f"https://open.spotify.com/search/{quote(query)}",
+                f"The Spotify app isn't installed, so I opened {query} on Spotify's website. "
+                "Press play there, or say \"play it on YouTube\".")
+    found = youtube_first_video(query)
+    if found:
+        title = found[1] if found[1].isascii() and len(found[1]) <= 80 else query  # titles can come in Hindi
+        return found[0], f"Playing {title} on YouTube."
+    return play_url(query, "youtube"), f"I couldn't pick a video, so here are YouTube's results for {query}."
+
+
 # ── "Remind me when I'm back at my computer" ───────────────────────────
 
 START_REMINDERS_PATH = ROOT_DIR / "data" / "start_reminders.json"

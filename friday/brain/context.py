@@ -33,7 +33,7 @@ from friday.config import ROOT_DIR, config
 log = logging.getLogger(__name__)
 
 DB_PATH = ROOT_DIR / "data" / "context.db"
-KINDS = ("conversation", "fact", "preference", "web", "correction")
+KINDS = ("conversation", "fact", "preference", "web", "correction", "learned")
 _lock = threading.Lock()
 _embed_ok = {"ok": None}
 
@@ -181,7 +181,7 @@ def _rows(kinds: tuple[str, ...]) -> list[tuple]:
                            kinds).fetchall()
 
 
-def search(query: str, limit: int = 5, kinds: tuple[str, ...] = ("fact", "preference", "web", "correction"),
+def search(query: str, limit: int = 5, kinds: tuple[str, ...] = ("fact", "preference", "web", "correction", "learned"),
            min_score: float = 0.5, max_web_age_days: int = 30) -> list[Memory]:
     """The memories most related to ``query``."""
     rows = _rows(kinds)
@@ -241,7 +241,7 @@ def forget(ids: list[int]) -> int:
 
 def forget_matching(query: str) -> list[Memory]:
     """Delete memories about ``query``; returns what was forgotten."""
-    gone = search(query, limit=5, kinds=("fact", "preference", "web", "correction"), min_score=0.6)
+    gone = search(query, limit=5, kinds=("fact", "preference", "web", "correction", "learned"), min_score=0.6)
     forget([m.id for m in gone])
     return gone
 

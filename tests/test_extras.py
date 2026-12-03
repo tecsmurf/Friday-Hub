@@ -136,6 +136,18 @@ def test_handlers(tmp_path, monkeypatch):
     assert extras.all_notes() == []
     launched = []
     monkeypatch.setattr("friday.desktop._launch", launched.append)
+    monkeypatch.setattr(extras, "youtube_first_video", lambda q: ("https://www.youtube.com/watch?v=abcdefghijk", q))
     run(parse_rules("play lofi music"), "")
-    assert launched == ["https://www.youtube.com/results?search_query=lofi+music"]
+    assert launched == ["https://www.youtube.com/watch?v=abcdefghijk"]  # the video itself, so it plays
+    monkeypatch.setattr(extras, "youtube_first_video", lambda q: None)
+    run(parse_rules("play lofi music"), "")
+    assert launched[-1] == "https://www.youtube.com/results?search_query=lofi+music"
     store.close()
+
+
+def test_play_on_spotify_without_the_app(monkeypatch):
+    monkeypatch.setattr(extras, "spotify_app", lambda: False)
+    target, said = extras.play("blinding lights", "spotify")
+    assert target == "https://open.spotify.com/search/blinding%20lights" and "isn't installed" in said
+    monkeypatch.setattr(extras, "spotify_app", lambda: True)
+    assert extras.play("blinding lights", "spotify")[0] == "spotify:search:blinding+lights"

@@ -136,7 +136,7 @@ class AssistantStore:
     def __init__(self, path: Path | str | None = None):
         self.path = Path(path) if path else DEFAULT_DB_PATH
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.conn = sqlite3.connect(self.path, timeout=10, isolation_level=None)
+        self.conn = sqlite3.connect(self.path, timeout=10, isolation_level=None, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.execute("PRAGMA foreign_keys=ON")

@@ -197,10 +197,44 @@ def voice_ready() -> str | None:
     return None
 
 
+def ensure_ollama(wait_seconds: float = 20) -> bool:
+    """Start the local Ollama server if it isn't running (Windows install path or PATH). True when it's up."""
+    import os
+    import time
+    import urllib.request
+
+    from friday.models import ollama_client
+
+    def up() -> bool:
+        try:
+            with urllib.request.urlopen(f"{ollama_client.get_host()}/api/version", timeout=2):
+                return True
+        except OSError:
+            return False
+
+    if up():
+        return True
+    if ollama_client.get_host() != ollama_client.DEFAULT_HOST:
+        return False  # a custom OLLAMA_HOST is someone else's server to run
+    exe = shutil.which("ollama") or str(Path(os.environ.get("LOCALAPPDATA", "")) / "Programs/Ollama/ollama.exe")
+    if not Path(exe).exists():
+        log.info("Ollama isn't installed; free-form answers won't work")
+        return False
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    subprocess.Popen([exe, "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+    deadline = time.monotonic() + wait_seconds
+    while time.monotonic() < deadline:
+        if up():
+            return True
+        time.sleep(0.5)
+    return up()
+
+
 def run_jarvis(voice: bool = True, speak: bool = True, tick_seconds: int = 30, popups: bool = True) -> None:
     """Scheduler + hands-free voice. Blocks until Ctrl+C."""
     from friday.assistant import notify
 
+    ensure_ollama()  # started at log-on, Friday shouldn't depend on anything else being open
     speaker = SpeechWorker() if speak else None
     start_scheduler(tick_seconds=tick_seconds, desktop=popups)
     console.print(Text("  Scheduler running: reminders, automations and calendar sync.", style="green"))

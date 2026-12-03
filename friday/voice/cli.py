@@ -102,6 +102,15 @@ def _push_to_talk(conversation, transcriber, typed_only: bool) -> Iterator[str]:
         yield heard
 
 
+def _is_echo(heard: str, speaking_now: str) -> bool:
+    """True when what the mic caught is mostly Friday's own sentence coming out of the speakers."""
+    import re
+
+    said = set(re.findall(r"\w+", (speaking_now or "").lower()))
+    words = [w for w in re.findall(r"\w+", (heard or "").lower()) if w != "friday"]
+    return bool(words) and sum(w in said for w in words) / len(words) >= 0.7
+
+
 def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]:
     """Listen continuously; act on sentences that start with the wake word.
 
@@ -109,6 +118,7 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
     a yes/no safety question, which is asked and answered out loud.
     ``ready`` (optional) is called once the microphone is listening.
     """
+    import queue
     import threading
 
     from friday.voice.listen import Microphone
@@ -147,9 +157,49 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
             mic.muted = was_muted
 
     previous = set_confirmer(voice_confirmer(conversation.reply, hear_once))
+    # Barge-in: while Friday talks or works, the mic still feeds a side queue; "Friday ..." heard there
+    # stops her voice, drops the current request and makes the new one next.
+    pending: list[str] = []
+    hearing = threading.Lock()
+    plain_transcribe = transcriber.transcribe
+
+    def transcribe(audio):
+        with hearing:
+            return plain_transcribe(audio)
+
+    transcriber.transcribe = transcribe
+    mic.side = queue.Queue()
+
+    def barge_in() -> None:
+        from friday.voice import levels
+        from friday.voice.listen import utterances
+        from friday.voice.speech import stop_speaking
+
+        def side_blocks():
+            while True:
+                yield mic.side.get()
+
+        for audio in utterances(side_blocks(), settings, once=False):
+            if not mic.muted:
+                continue
+            try:
+                heard = transcribe(audio)
+            except Exception:
+                continue
+            woke, request = split_wake(heard or "", wake)
+            if not woke and getattr(transcriber, "last_original", ""):
+                woke, request = split_wake(transcriber.last_original, wake)[0], ""
+            if not woke or _is_echo(heard, levels.snapshot().get("text", "")):
+                continue
+            console.print(Text(f"  (interrupted: {heard})", style="yellow"))
+            pending.append(request)
+            stop_speaking()
+            conversation.interrupt.set()
+
     try:
         with mic:
             _calibrated(mic, settings)
+            threading.Thread(target=barge_in, name="friday-barge-in", daemon=True).start()
             console.print(Text(f'  Listening for "{wake.title()}"... (Ctrl+C to stop)', style="bold bright_blue"))
             if ready:
                 ready()
@@ -193,12 +243,30 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                     request = next(_hear(mic, transcriber, settings, once=True), "")
                     if not request:
                         continue
-                mic.muted = True  # ignore the room while Friday works on it
+                mic.muted = True  # ignore the room while Friday works on it (except "Friday!")
                 try:
                     yield request
                 finally:
                     mic.flush()
                     mic.muted = False
+                while pending:  # she was interrupted: the new request comes first
+                    from friday.voice.speech import STOP
+
+                    request = pending.pop()
+                    pending.clear()
+                    STOP.clear()
+                    conversation.interrupt.clear()
+                    if not request:
+                        conversation.reply("Yes, boss?")
+                        request = next(_hear(mic, transcriber, settings, once=True), "")
+                        if not request:
+                            break
+                    mic.muted = True
+                    try:
+                        yield request
+                    finally:
+                        mic.flush()
+                        mic.muted = False
                 if follow_up > 0:
                     # Allow for the follow-up being spoken and transcribed before we see it.
                     follow_until = _clock() + follow_up + settings.max_seconds / 2

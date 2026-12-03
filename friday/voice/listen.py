@@ -12,6 +12,7 @@ downloaded once on first use (or by ``friday voice setup``) and cached.
 import logging
 import os
 import queue
+import re
 from dataclasses import dataclass
 from typing import Iterable, Iterator
 
@@ -26,6 +27,13 @@ BLOCK = int(SAMPLE_RATE * BLOCK_SECONDS)
 # Phrases Whisper is known to invent from silence or background noise.
 _PHANTOMS = {"", "you", "thank you", "thanks", "thank you for watching", "thanks for watching", "bye",
              "please subscribe", "so", "okay", "uh", "um", "hmm", "music", "applause", "silence"}
+
+
+# Video-outro lines Whisper invents from room noise ("thank you very much for watching, see you in the next video").
+_PHANTOM_RE = re.compile(
+    r"(?:thanks?|thank you)(?: (?:so|very) much)? for watching|see you (?:in the|next) (?:next )?(?:video|time|one)|"
+    r"(?:like and )?subscribe to (?:my|the|our) channel|don'?t forget to (?:like|subscribe)|"
+    r"subtitles? by|captions? by|amara\.org|transcribed by")
 
 
 class VoiceUnavailable(RuntimeError):
@@ -133,6 +141,8 @@ class Microphone:
         self._queue: queue.Queue = queue.Queue()
         self._stream = None
         self.muted = False
+        # While muted (Friday talking or working), audio can still go here so "Friday!" can interrupt her.
+        self.side: queue.Queue | None = None
 
     def _callback(self, indata, frames, time_info, status):  # runs on the audio thread
         if status:
@@ -143,6 +153,8 @@ class Microphone:
             from friday.voice import levels
 
             levels.listening(levels.to_level(rms(block)))
+        elif self.side is not None:
+            self.side.put(indata[:, 0].copy())
 
     def __enter__(self) -> "Microphone":
         try:
@@ -324,4 +336,4 @@ def is_phantom(text: str) -> bool:
 
     words = re.sub(r"[^\w' ]+", " ", text.lower())
     words = re.sub(r"\s+", " ", words).strip()
-    return words in _PHANTOMS
+    return words in _PHANTOMS or bool(_PHANTOM_RE.search(words))

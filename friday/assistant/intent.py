@@ -29,7 +29,8 @@ KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "rese
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
          "remind_on_start", "list_reminders", "cancel_reminder", "next_event", "reschedule", "list_add", "list_show",
-         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap", "snooze", "stopwatch", "habit", "brain_feedback", "updates", "call_me")
+         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap", "snooze", "stopwatch", "habit", "brain_feedback", "updates", "call_me",
+         "learn", "build_app")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -208,7 +209,10 @@ _MEDIA_RES = [
      "previous"),
     (re.compile(r"^stop (?:the )?(?:music|song|playback)$", re.I), "stop"),
 ]
-_PLAY_RE = re.compile(r"^play\s+(?:me\s+)?(?:some\s+)?(.+?)(?:\s+on\s+(youtube|spotify))?$", re.I)
+_PLAY_RE = re.compile(r"^(?:(?:can you|could you|will you|would you|please|just|now|ok(?:ay)?)[, ]+)*"
+                      r"(?:play|put on|start playing)\s+(?:me\s+)?(?:some\s+|the\s+)?(.+?)"
+                      r"(?:\s+(?:song|track|music video|video))?(?:\s+(?:on|in|from|using)\s+(youtube|spotify))?"
+                      r"(?:\s+(?:song|for me|please))?$", re.I)
 
 
 def _everyday_command(raw: str, now: datetime | None) -> Intent | None:
@@ -297,6 +301,31 @@ _FEEDBACK_BAD_RE = re.compile(r"^(?:no[, ]+)?(?:that'?s|that is|you'?re|you are|
                               re.I)
 _FEEDBACK_GOOD_RE = re.compile(r"^(?:good|great|perfect|nice|correct|right) (?:answer|job|one)$|^that'?s (?:right|correct)"
                                r"$|^well done$", re.I)
+
+
+_LEARN_RE = re.compile(
+    r"^(?:(?:ok(?:ay)?|so|now|please|can you|could you|i want you to)[, ]+)*"
+    r"(?:(?:go|get|search)\s+(?:on(?:to)?|onto|through|in)\s+(?:the\s+)?(?:internet|web|net|online)\s+(?:and\s+)?|"
+    r"(?:update|teach|educate|train)\s+yourself\s+(?:\w+\s+){0,6}?(?:and\s+)?|use the internet (?:and|to)\s+)?"
+    r"(?:learn|study|read up|research and remember|find out and remember|teach yourself)"
+    r"(?:\s+(?:about|on|more about|everything about|from))?\s*(.*?)[.?!]*$", re.I)
+_BUILD_RE = re.compile(
+    r"^(?:(?:ok(?:ay)?|so|now|please|can you|could you|i want you to)[, ]+)*"
+    r"(?:make|build|create|develop|code|write)\s+(?:me\s+)?(?:a|an)\s+"
+    r"((?:(?:full|complete|whole|fully working|production[- ]?(?:level|ready|grade)|real|proper|working)[\s,]+)+"
+    r"(?:\w+\s+){0,3}?(?:software|app|application|website|web app|program|system|tool|platform|game)\b.*)$", re.I)
+_VAGUE_TOPIC_RE = re.compile(r"^(?:that|it|this|from that|from it|that topic|about it|about that|more)?$", re.I)
+
+
+def _learn_or_build(raw: str) -> Intent | None:
+    m = _BUILD_RE.match(raw)
+    if m:
+        return Intent("build_app", title=m.group(1).strip(" .!"))
+    m = _LEARN_RE.match(raw)
+    if m and re.search(r"(?i)\b(?:learn|study|read up|remember|teach yourself)\b", raw):
+        topic = m.group(1).strip(" .,!?")
+        return Intent("learn", title="" if _VAGUE_TOPIC_RE.match(topic) else topic)
+    return None
 
 
 def _more_commands(raw: str, now: datetime | None) -> Intent | None:
@@ -587,6 +616,9 @@ def parse_rules(text: str, now: datetime | None = None) -> Intent | None:
     """Deterministic parsing for clear phrasings. None when unsure."""
     raw = " ".join(text.split())
     lowered = raw.lower()
+    learned = _learn_or_build(raw)
+    if learned:
+        return learned
 
     from friday.assistant import shortcuts
 

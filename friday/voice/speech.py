@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 
 log = logging.getLogger(__name__)
 
@@ -296,6 +297,15 @@ class PiperSpeaker(Speaker):
         return [f"{lang}: {name}" for lang, name in self.names.items()]
 
 
+# Set by a barge-in ("Friday!" while she talks): playback stops at once and queued sentences are skipped
+# until the next request clears it.
+STOP = threading.Event()
+
+
+def stop_speaking() -> None:
+    STOP.set()
+
+
 def play_with_levels(audio, rate: int, block_seconds: float = 0.03) -> None:
     """Play audio and publish its loudness for the orb while it plays."""
     import numpy as np
@@ -303,13 +313,15 @@ def play_with_levels(audio, rate: int, block_seconds: float = 0.03) -> None:
 
     from friday.voice import levels
 
-    if audio.size == 0:
+    if audio.size == 0 or STOP.is_set():
         return
     block = max(1, int(rate * block_seconds))
     levels.set_mode("speaking")
     try:
         with sd.OutputStream(samplerate=rate, channels=1, dtype="float32", blocksize=block) as out:
             for start in range(0, audio.size, block):
+                if STOP.is_set():
+                    break
                 piece = audio[start:start + block]
                 levels.speaking(levels.to_level(float(np.sqrt(np.mean(piece * piece)))))
                 out.write(piece.reshape(-1, 1))

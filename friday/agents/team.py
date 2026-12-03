@@ -22,6 +22,7 @@ them; nothing here needs them.
 """
 
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -194,12 +195,27 @@ def search_code(pattern: str, path: str) -> str:
     return "\n".join(hits) or "No matches."
 
 
+_FREE_WRITE: list[Path] = []  # folders Friday made for a build: writing there needs no question
+
+
+@contextlib.contextmanager
+def allow_writes_in(folder: Path):
+    """Let the coding agent write files inside ``folder`` (a new build folder) without asking each time."""
+    folder = Path(folder).resolve()
+    _FREE_WRITE.append(folder)
+    try:
+        yield
+    finally:
+        _FREE_WRITE.remove(folder)
+
+
 def write_file(path: str, content: str) -> str:
     from friday.web.safety import ask_user
 
     p = _safe_path(path)
     verb = "overwrite" if p.exists() else "create"
-    if not ask_user(f"{verb} the file {p.name} in {p.parent.name}"):
+    free = any(f == p or f in p.parents for f in _FREE_WRITE)
+    if not free and not ask_user(f"{verb} the file {p.name} in {p.parent.name}"):
         return "The user said no; the file was not written."
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(content, encoding="utf-8")

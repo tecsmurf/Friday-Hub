@@ -18,12 +18,15 @@ import time
 SIZE = 340
 TRANSPARENT = "#010203"  # this exact colour is see-through on Windows
 
+# Soft pastel palette on white: baby pink, peach and rose. (bright, deep) per state.
 COLORS = {
-    "speaking": ((0, 229, 255), (0, 119, 255)),
-    "listening": ((80, 255, 180), (0, 160, 120)),
-    "thinking": ((190, 120, 255), (110, 60, 220)),
-    "idle": ((60, 160, 255), (20, 60, 140)),
+    "speaking": ((255, 175, 200), (236, 112, 150)),   # baby pink
+    "listening": ((255, 200, 160), (240, 140, 100)),  # peach
+    "thinking": ((248, 186, 214), (205, 120, 170)),   # rose
+    "idle": ((255, 222, 214), (232, 170, 170)),       # blush
 }
+WHITE = (255, 255, 255)
+INK = "#b2456e"  # deep rose for text on white
 
 
 def _hex(rgb) -> str:
@@ -68,7 +71,7 @@ class Orb:
             self.root.attributes("-transparentcolor", TRANSPARENT)
             bg = TRANSPARENT
         except tk.TclError:  # not Windows: a dark square instead
-            bg = "#05070d"
+            bg = "#fff7f5"
         self.root.configure(bg=bg)
         self.canvas = tk.Canvas(self.root, width=size, height=height, bg=bg, highlightthickness=0)
         self.canvas.pack()
@@ -130,12 +133,12 @@ class Orb:
             r = base + i * 7 + level * 30
             fade = (1 - i / 11) * (0.35 + 0.4 * level + 0.15 * breathe)
             c.create_oval(cx - r, cy - r, cx + r, cy + r, outline="",
-                          fill=_hex(_mix((1, 2, 3), deep, fade * 0.55)))
+                          fill=_hex(_mix(WHITE, bright, min(1.0, fade * 1.1))))
         # Core.
         for i in range(8, 0, -1):
             r = base * i / 8
             c.create_oval(cx - r, cy - r, cx + r, cy + r, outline="",
-                          fill=_hex(_mix(self._color, (8, 12, 30), i / 9)))
+                          fill=_hex(_mix(WHITE, self._color, i / 8)))  # white heart, pastel rim
         # Rippling rings.
         for j, (offset, width) in enumerate(((0, 3), (16, 2), (30, 1))):
             pts = ring_points(cx, cy, base + 18 + offset, level * (1 - j * 0.25), t + j * 0.7)
@@ -149,13 +152,14 @@ class Orb:
             c.create_arc(cx - r, cy - r, cx + r, cy + r, start=start + 180, extent=60, style="arc",
                          outline=_hex(deep), width=3)
         label = {"speaking": "FRIDAY", "listening": "LISTENING", "thinking": "THINKING", "idle": "FRIDAY"}[mode]
-        c.create_text(cx, cy, text=label, fill="#e8f6ff", font=("Segoe UI", 12, "bold"))
+        c.create_text(cx, cy, text=label, fill=INK, font=("Segoe UI", 12, "bold"))
         if self.show_caption and s.get("text"):
             text = s["text"]
             text = text if len(text) <= 90 else text[:87] + "..."
             # A dark plate behind the caption: anti-aliased text on the see-through key colour looks ragged.
-            c.create_rectangle(6, self.size + 4, self.size - 6, self.size + 50, fill="#0a1424", outline="#123a66")
-            c.create_text(cx, self.size + 26, text=text, fill="#cfe9ff", width=self.size - 20,
+            c.create_rectangle(6, self.size + 4, self.size - 6, self.size + 50, fill="#ffffff", outline="#f4b6c8",
+                               width=2)
+            c.create_text(cx, self.size + 26, text=text, fill=INK, width=self.size - 20,
                           font=("Segoe UI", 10), justify="center")
 
     def _tick(self):

@@ -46,6 +46,13 @@ def mode() -> str:
     return "auto" if lang in ("auto", "multi", "en+hi", "hi+en", "hinglish") else lang
 
 
+def replies_in_hindi() -> bool:
+    """Whether Friday answers Hindi in Hindi (voice.reply_language: auto). Default: always English."""
+    from friday.config import config
+
+    return mode() == "auto" and str((config.get("voice", {}) or {}).get("reply_language") or "en").lower() == "auto"
+
+
 def set_current(lang: str, original: str = "") -> None:
     with _lock:
         _current["lang"] = "hi" if lang == "hi" else "en"

@@ -321,7 +321,7 @@ async def chat_answer(text: str) -> str:
         from friday.voice import language
 
         ctx.learn_from(text)
-        lang = language.current() if language.mode() == "auto" else "en"
+        lang = language.current() if language.replies_in_hindi() else "en"
         result = await smart.answer(text, lang=lang, original=language.original() if lang == "hi" else "")
         return result.text
     except Exception as exc:
@@ -502,8 +502,9 @@ def do_everyday(intent):
             from friday.desktop import _launch
 
             service = intent.action or str((_cfg_assistant().get("music_service") or "youtube")).lower()
-            _launch(extras.play_url(intent.title, service))
-            _ok(f"Playing {intent.title} on {service.title()}.")
+            target, said = extras.play(intent.title, service)
+            _launch(target)
+            _ok(said)
     except extras.ExtrasError as exc:
         _fail(str(exc))
 
@@ -906,6 +907,12 @@ def run_intent(intent, text: str) -> None:
         do_chat(text)
     elif intent.kind == "updates":
         do_updates()
+    elif intent.kind == "learn":
+        do_learn(intent.title)
+    elif intent.kind == "build_app":
+        from friday.agents.builder import start_build
+
+        console.print(Text(f"  {start_build(text)}"))
     elif intent.kind == "call_me":
         from friday.brain import context as ctx
 
@@ -1037,6 +1044,31 @@ def wants_answer(text: str) -> bool:
 def _speaking() -> bool:
     """True inside a voice session (a list of links is useless read aloud)."""
     return bool(getattr(console, "record", False))
+
+
+def _last_question() -> str:
+    from friday.brain import context as ctx
+
+    for line in reversed(ctx.recent_conversation(4)):
+        if line.startswith("User: ") and not re.search(r"(?i)\blearn\b|\bupdate yourself\b", line):
+            return line[6:]
+    return ""
+
+
+def do_learn(topic: str) -> None:
+    """Research a topic online and keep what was learned in Friday's memory."""
+    from friday.brain import learn
+
+    topic = topic or _last_question()
+    if not topic:
+        _fail("What should I learn about? Say e.g. \"Friday, go on the internet and learn about electric cars\".")
+    try:
+        with console.status(f"[bright_blue]Reading about {topic} online...[/]", spinner="dots"):
+            lesson = learn.learn_sync(topic)
+    except Exception as exc:
+        _fail(f"I couldn't learn about {topic}: {exc}")
+    console.print(Text(f"  I read {len(lesson.sources)} sources about {topic} and saved {len(lesson.facts)} facts "
+                       f"to my memory. {lesson.summary}"))
 
 
 def do_agent(task: str, agent: str | None = None) -> None:
