@@ -171,6 +171,9 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                 follow_until = 0.0
                 if not woke:
                     console.print(Text(f"  (heard: {text})", style="dim"))
+                    from friday.voice import levels
+
+                    levels.set_mode("listening", f'Heard "{text[:60]}". Start with "Friday" so I know it\'s for me.')
                     continue
                 if not request:
                     conversation.reply("Yes?")

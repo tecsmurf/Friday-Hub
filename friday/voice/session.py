@@ -22,7 +22,7 @@ from rich.text import Text
 
 from friday.display import console
 
-_FILLERS = r"(?:hey|hi|hello|ok|okay|yo|oh|um|uh|so|and)"
+_FILLERS = r"(?:hey|hi|hello|ok|okay|yo|oh|um|uh|so|and|arre|are|acha|achha|haan|सुनो|अरे|हेलो)"
 # Ways Whisper may write "Friday" when it is said as a name.
 _WAKE_VARIANTS = ("friday", "fri day", "fry day", "fryday", "frieday", "fridays", "friday's",
                   "फ्राइडे", "फ़्राइडे", "फ्राईडे", "फ्रायडे", "फ्राइडेय", "فرائیڈے")
@@ -51,9 +51,16 @@ def split_wake(text: str, wake_word: str = "friday") -> tuple[bool, str]:
     Only the start counts, so "move my meeting to Friday" doesn't wake it.
     """
     match = wake_pattern(wake_word).match(text.strip())
-    if not match:
-        return False, ""
-    return True, clean_command(match.group(1))
+    if match:
+        return True, clean_command(match.group(1))
+    # Called by name at the end, set off by a comma: "what's the tech news, Friday?"
+    # ("move my meeting to Friday" has no comma, so it doesn't count.)
+    words = {wake_word.lower().strip()} | (set(_WAKE_VARIANTS) if wake_word.lower().strip() == "friday" else set())
+    alts = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+    tail = re.match(rf"^(.+?),\s*(?:{alts})(?![\wऀ-ॿ])\W*$", text.strip(), re.I | re.S)
+    if tail and len(tail.group(1).split()) >= 2:
+        return True, clean_command(tail.group(1))
+    return False, ""
 
 
 def strip_wake_anywhere(text: str, wake_word: str = "friday") -> str:

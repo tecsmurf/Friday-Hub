@@ -29,7 +29,7 @@ KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "rese
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
          "remind_on_start", "list_reminders", "cancel_reminder", "next_event", "reschedule", "list_add", "list_show",
-         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap", "snooze", "stopwatch", "habit", "brain_feedback", "updates")
+         "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap", "snooze", "stopwatch", "habit", "brain_feedback", "updates", "call_me")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -282,7 +282,11 @@ _UPDATES_RE = re.compile(
     r"^(?:(?:hello|hi|hey)[, ]+)?(?:what are|what're|give me|tell me|any|read(?: me)?|show(?: me)?|what'?s)?\s*"
     r"(?:the |my |all )?(?:(?:today'?s|daily|latest|new)\s+)?(?:updates?|follow[- ]?ups?)"
     r"(?:\s+(?:of|for)\s+(?:today|the day))?(?:\s+today)?$|"
-    r"^what(?:'s| is| did i) (?:new|miss)(?: today)?$|^(?:what are|any) (?:my )?(?:email|mail) follow[- ]?ups?$", re.I)
+    r"^what(?:'s| is| did i) (?:new|miss)(?: today)?$|^(?:what are|any) (?:my )?(?:email|mail) follow[- ]?ups?$|"
+    r"^(?:i want|i need|give me|tell me|show me|get me)\s+(?:the |my |all )?(?:today'?s\s+)?(?:updates?|follow[- ]?ups?)"
+    r"(?:\s+(?:right now|now|please|for today))*$", re.I)
+_CALL_ME_RE = re.compile(r"^(?:(?:and|also|from now on|you will|you'll|you should|please)[, ]+)*(?:call me|address me as)"
+                         r"\s+(?!on\b|at\b|back\b|later\b|tomorrow\b|in\b|when\b|after\b)(.{2,30})$", re.I)
 _FEEDBACK_BAD_RE = re.compile(r"^(?:no[, ]+)?(?:that'?s|that is|you'?re|you are|this is)\s+(?:wrong|not right|incorrect|"
                               r"not correct)(?:[,.;:\s]+(?:it'?s|it is|the (?:right|correct) answer is|actually)?\s*(.+))?$",
                               re.I)
@@ -294,6 +298,9 @@ def _more_commands(raw: str, now: datetime | None) -> Intent | None:
     """Lists, reminders management, next appointment, rescheduling, calls, power and small talk."""
     if _UPDATES_RE.match(raw):
         return Intent("updates")
+    m = _CALL_ME_RE.match(raw)
+    if m:
+        return Intent("call_me", title=m.group(1).strip(" .!"))
     m = _FEEDBACK_BAD_RE.match(raw)
     if m:
         return Intent("brain_feedback", action="bad", title=(m.group(1) or "").strip(" ."))

@@ -224,7 +224,13 @@ def run_jarvis(voice: bool = True, speak: bool = True, tick_seconds: int = 30, p
             _watch_pc(conversation.reply)
             hour = datetime.now().hour
             part = "morning" if hour < 12 else "afternoon" if hour < 18 else "evening"
-            conversation.reply(f"Good {part}. Friday is online.")
+            try:
+                from friday.brain.context import call_me
+
+                name = call_me()
+            except Exception:
+                name = ""
+            conversation.reply(f"Good {part}{', ' + name if name else ''}. Friday is online.")
             from friday.voice.winaudio import MUTED_WARNING, mic_muted
 
             if mic_muted():

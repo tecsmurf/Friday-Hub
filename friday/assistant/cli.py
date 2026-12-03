@@ -905,6 +905,11 @@ def run_intent(intent, text: str) -> None:
         do_chat(text)
     elif intent.kind == "updates":
         do_updates()
+    elif intent.kind == "call_me":
+        from friday.brain import context as ctx
+
+        name = ctx.set_call_me(intent.title)
+        console.print(Text(f"  Okay, {name}. I'll call you {name} from now on."))
     elif intent.kind == "brain_feedback":
         from friday.brain import smart
 

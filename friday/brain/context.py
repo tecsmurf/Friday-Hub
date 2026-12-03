@@ -251,6 +251,31 @@ def clear_conversation() -> None:
         con.execute("DELETE FROM memories WHERE kind = 'conversation'")
 
 
+_CALL_PREFIX = "Call the user "
+
+
+def set_call_me(name: str) -> str:
+    """How Friday addresses you ("boss", "Aditya", "sir")."""
+    name = name.strip().strip(".!")
+    with _lock, _db() as con:
+        con.execute("DELETE FROM memories WHERE kind = 'preference' AND text LIKE ?", (_CALL_PREFIX + "%",))
+    add("preference", _CALL_PREFIX + name, source="said")
+    return name
+
+
+def call_me() -> str:
+    """The name to address the user by ("" when none was given)."""
+    try:
+        with _lock, _db() as con:
+            row = con.execute("SELECT text FROM memories WHERE kind = 'preference' AND text LIKE ? ORDER BY id DESC "
+                              "LIMIT 1", (_CALL_PREFIX + "%",)).fetchone()
+        if row:
+            return row[0][len(_CALL_PREFIX):]
+    except Exception:
+        pass
+    return str((config.get("assistant", {}) or {}).get("call_me") or "")
+
+
 # ── the context for one question ───────────────────────────────────────
 
 _AGENDA_RE = re.compile(r"\b(today|tomorrow|tonight|schedule|calendar|meeting|appointment|free|busy|plan|remind|"

@@ -213,12 +213,15 @@ async def answer(question_en: str, lang: str = "en", original: str = "", web: bo
     actually said (Hindi, when ``lang`` is "hi").
     """
     today = f"{datetime.now():%A %d %B %Y, %H:%M}"
+    from friday.brain import context as ctx
+
+    name = ctx.call_me()
+    if name:
+        today += f". Address the user as '{name}' now and then"
     route = choose_route(question_en, lang)
     use_web = needs_web(question_en) if web is None else web
     sources: list[str] = []
     context = ""
-
-    from friday.brain import context as ctx
 
     try:
         context = ctx.build(question_en if lang != "hi" else f"{question_en} {original}")

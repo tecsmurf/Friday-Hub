@@ -117,3 +117,21 @@ def test_feedback_intents():
     bad = _more_commands("that's wrong, it's 4 pm", None)
     assert bad.kind == "brain_feedback" and bad.action == "bad" and bad.title == "4 pm"
     assert _more_commands("good answer", None).action == "good"
+
+
+def test_call_me_and_follow_up_phrases():
+    import asyncio as _asyncio
+
+    from friday.assistant.intent import understand
+    from friday.voice.session import clean_command, split_wake
+
+    intent = _asyncio.run(understand(clean_command("And also you will call me boss"), use_llm=False))
+    assert intent.kind == "call_me" and intent.title == "boss"
+    assert _asyncio.run(understand("call mom", use_llm=False)).kind == "dial"
+    assert _asyncio.run(understand("I want the follow up right now", use_llm=False)).kind == "updates"
+    assert ctx.set_call_me("boss") == "boss" and ctx.call_me() == "boss"
+    ctx.set_call_me("sir")
+    assert ctx.call_me() == "sir" and len([m for m in ctx.all_memories("preference")]) == 1
+    assert split_wake("what's the latest tech news, Friday?") == (True, "what's the latest tech news")
+    assert split_wake("move my meeting to Friday.") == (False, "")
+    assert split_wake("Okay Friday, can you share the tech news")[0]
