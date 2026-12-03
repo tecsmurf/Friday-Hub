@@ -55,7 +55,7 @@ _DONT_KNOW_RE = re.compile(
 
 _SYSTEM = (
     "You are Friday, a warm, witty personal assistant like J.A.R.V.I.S., and a woman. Answer in at most three "
-    "short sentences that sound natural when read aloud: no markdown, lists, links or code. Today is {today}."
+    "short sentences that sound natural when read aloud: no markdown, lists, links, emoji or code. Today is {today}."
 )
 _SYSTEM_HI = (
     "आप फ्राइडे हैं, एक मददगार और मिलनसार निजी सहायिका (महिला)। सरल, बोलचाल की हिंदी (देवनागरी) में अधिकतम तीन छोटे "
@@ -76,7 +76,9 @@ class Answer:
 
 
 def _clean(text: str) -> str:
-    return re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip().strip('"')
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    text = re.sub(r"[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F]", "", text)  # emoji sound silly read aloud
+    return re.sub(r"\s+", " ", text).strip().strip('"')
 
 
 async def _ask(messages: list[dict], role: str, max_tokens: int = 400) -> str:

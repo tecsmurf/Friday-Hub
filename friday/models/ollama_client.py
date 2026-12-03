@@ -61,6 +61,10 @@ async def list_models() -> list[str]:
     return []
 
 
+_THINKING_MODELS = {"qwen3", "qwen3.5", "deepseek-r1", "magistral", "gpt-oss"}
+_KEEP_ALIVE = "30m"  # keep the model in memory between questions (Ollama's default is 5 minutes)
+
+
 async def chat(
     model: str,
     messages: list[dict],
@@ -87,6 +91,10 @@ async def chat(
     }
     if json_mode:
         payload["format"] = "json"
+    if model.split(":")[0].lower() in _THINKING_MODELS:
+        # Friday wants quick spoken answers; a thinking model would spend the whole budget thinking.
+        payload["think"] = False
+    payload["keep_alive"] = _KEEP_ALIVE
 
     async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
         r = await client.post(f"{get_host()}/api/chat", json=payload)

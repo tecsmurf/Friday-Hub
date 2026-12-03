@@ -258,6 +258,10 @@ from friday.brain.cli import register as _register_brain  # noqa: E402
 
 _register_brain(app)
 
+from friday.assistant.gmail_cli import register as _register_gmail  # noqa: E402
+
+_register_gmail(app)
+
 
 def main():
     app()

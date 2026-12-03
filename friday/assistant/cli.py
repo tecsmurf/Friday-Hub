@@ -244,6 +244,36 @@ def _notes_context(text: str) -> str:
     return "\nThings the user asked you to remember (use them if relevant): " + "; ".join(n.text for n in notes)
 
 
+def do_updates() -> None:
+    """Today's updates: email (read-only Gmail) with follow-ups you owe, then your day."""
+    from friday.assistant import gmail
+
+    if gmail.is_connected():
+        try:
+            with console.status("[bright_blue]Reading your email...[/]", spinner="dots"):
+                lines, _today, _owed = gmail.daily_updates()
+            for line in lines:
+                console.print(Text(f"  {line}"))
+        except gmail.GmailError as exc:
+            console.print(Text(f"  I couldn't read your email: {exc}"))
+        except Exception as exc:
+            console.print(Text(f"  I couldn't read your email right now ({exc})."))
+    else:
+        console.print(Text("  Gmail isn't connected yet, so I can't read your email. Run friday gmail connect once."))
+    try:
+        svc = _assistant()
+        now = datetime.now()
+        events = svc.store.events_between(now, now.replace(hour=23, minute=59))
+        if events:
+            console.print(Text("  Still today: " + "; ".join(f"{e.title} at {e.start:%H:%M}" for e in events[:4]) + "."))
+        todos = svc.store.list_todos()
+        if todos:
+            console.print(Text(f"  You have {len(todos)} open todo{'s' if len(todos) != 1 else ''}, starting with "
+                               f"{todos[0].title}."))
+    except Exception:
+        pass
+
+
 def _ctx_add(kind: str, text: str) -> None:
     try:
         from friday.brain import context as ctx
@@ -873,6 +903,8 @@ def run_intent(intent, text: str) -> None:
         show_free(intent.when, intent.duration)
     elif intent.kind == "chat":
         do_chat(text)
+    elif intent.kind == "updates":
+        do_updates()
     elif intent.kind == "brain_feedback":
         from friday.brain import smart
 
