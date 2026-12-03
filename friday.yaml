@@ -13,7 +13,7 @@ models:
   vision:                        # "what's on my screen": a local Ollama vision model (screenshots stay on your PC)
     ollama: ${OLLAMA_VISION_MODEL:-qwen2.5vl:3b}
   fast:
-    ollama: ${OLLAMA_FAST_MODEL:-qwen2.5-coder:3b}
+    ollama: ${OLLAMA_FAST_MODEL:-qwen3:4b}    # same model as the brain: one less to keep in GPU memory
     openrouter: ${OPENROUTER_FAST_MODEL:-qwen/qwen-2.5-coder-32b-instruct}
     temperature: 0.2
     max_tokens: 2048

@@ -186,8 +186,11 @@ _WEATHER_RE = re.compile(
     r"^(?:will|is)\s+it\s+(?:going\s+to\s+)?(?:rain|snow|be\s+(?:hot|cold|sunny|cloudy|windy))\b(.*)$|"
     r"^do\s+i\s+need\s+(?:an?\s+)?(?:umbrella|jacket|raincoat)\b(.*)$|^how\s+(?:hot|cold)\s+is\s+it\b(.*)$", re.I)
 _NEWS_RE = re.compile(
-    r"^(?:(?:what'?s|what is|tell me|give me|read me|read|show me|any|get)\s+)?(?:the\s+)?(?:latest\s+|top\s+|today'?s\s+)?"
-    r"(?:news|headlines)(?:\s+(?:about|on|for|in)\s+(.+?))?(?:\s+today)?$", re.I)
+    r"^(?:(?:can you|could you|please|will you)\s+)?"
+    r"(?:(?:what'?s|what is|what are|tell me|give me|read me|read|show me|share|any|get|search)\s+)?(?:me\s+)?"
+    r"(?:the\s+)?(?:latest\s+|top\s+|today'?s\s+)?(?:(?P<pre>(?!the\b|some\b|any\b)[a-z][\w ]{1,24}?)\s+)?(?:news|headlines)"
+    r"(?:\s+(?:about|on|for|in|regarding)\s+(?P<post>.+?))?(?:\s+(?:of\s+)?(?:today|the day))?"
+    r"(?:\s+(?:fast|quickly|please|now|right now))?$", re.I)
 _NOTE_ADD_RE = re.compile(r"^(?:remember|note down|note|make a note|take a note|save a note|write down)\s*(?:that|of|:)?\s+(.+)$",
                           re.I)
 _NOTE_FIND_RE = re.compile(
@@ -219,8 +222,10 @@ def _everyday_command(raw: str, now: datetime | None) -> Intent | None:
         place = re.search(r"\b(?:in|at|for)\s+([A-Za-z][\w' -]*?)\s*$", rest)
         return Intent("weather", title=place.group(1).strip() if place else "", when=day)
     m = _NEWS_RE.match(raw)
-    if m:
-        return Intent("news", title=(m.group(1) or "").strip())
+    if m and not re.search(r"\b(good|bad|great|sad|the)\s*$", m.group("pre") or "", re.I):
+        topic = (m.group("post") or m.group("pre") or "").strip()
+        topic = re.sub(r"^(?:latest|top|today'?s)\s+", "", topic, flags=re.I)
+        return Intent("news", title=topic)
     for pattern, action in _MEDIA_RES:
         if pattern.match(raw):
             return Intent("media", action=action)

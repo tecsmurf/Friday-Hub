@@ -78,3 +78,24 @@ def test_hindi_wake_word():
     assert split_wake("फ्राइडे, आज मौसम कैसा है?") == (True, "आज मौसम कैसा है")
     assert strip_wake_anywhere("How is the weather today on Friday?") == "How is the weather today"
     assert split_wake("move my meeting to friday") == (False, "")
+
+
+def test_refers_back_to_the_sentence_before():
+    from friday.voice.session import refers_back
+
+    assert refers_back("search that news, why you still listening")
+    assert refers_back("")
+    assert refers_back("do it")
+    assert not refers_back("what time is it")
+    assert not refers_back("search for cheap flights to Goa")
+
+
+def test_news_phrasing():
+    import asyncio
+
+    from friday.assistant.intent import understand
+
+    for said, topic in (("can you share the tech news of today fast", "tech"), ("latest tech news of today", "tech"),
+                        ("news about cricket", "cricket"), ("what's the news", "")):
+        intent = asyncio.run(understand(said, use_llm=False))
+        assert (intent.kind, intent.title) == ("news", topic), said

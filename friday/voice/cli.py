@@ -154,6 +154,9 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
             if ready:
                 ready()
             follow_until = 0.0
+            unwoken = None
+            from friday.voice.session import refers_back
+
             for text in _hear(mic, transcriber, settings, once=False):
                 woke, request = split_wake(text, wake)
                 if not woke and getattr(transcriber, "last_original", "") and text != transcriber.last_original:
@@ -174,7 +177,14 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                     from friday.voice import levels
 
                     levels.set_mode("listening", f'Heard "{text[:60]}". Start with "Friday" so I know it\'s for me.')
+                    unwoken = (text, _clock())
                     continue
+                # "Can you share the tech news?" ... "Friday, do that": the request was the sentence before.
+                if unwoken and _clock() - unwoken[1] <= 25 and refers_back(request):
+                    from friday.voice.session import clean_command
+
+                    request = clean_command(unwoken[0])
+                unwoken = None
                 if not request:
                     conversation.reply("Yes?")
                     request = next(_hear(mic, transcriber, settings, once=True), "")

@@ -63,6 +63,20 @@ def split_wake(text: str, wake_word: str = "friday") -> tuple[bool, str]:
     return False, ""
 
 
+_REFERS_BACK_RE = re.compile(
+    r"^(?:(?:ok(?:ay)?|yes|so|please|now)[, ]+)*(?:"
+    r"do (?:that|it|this)|(?:search|find|get|answer|tell me|share|show me|check)\s+(?:that|it|this)(?: news| one| question)?|"
+    r"did you (?:hear|get) (?:that|me)|(?:that|this) one|answer (?:me|that)|what i (?:said|asked)|"
+    r"why (?:are|aren'?t) you (?:still )?(?:listening|answering|replying|doing it)|you heard me"
+    r")(?:\W.*)?$", re.I)
+
+
+def refers_back(request: str) -> bool:
+    """True when a request only points at what was said just before ("Friday, search that")."""
+    request = (request or "").strip()
+    return not request or (len(request.split()) <= 9 and bool(_REFERS_BACK_RE.match(request)))
+
+
 def strip_wake_anywhere(text: str, wake_word: str = "friday") -> str:
     """Drop the wake word wherever a translation put it ("how is the weather today, Friday?")."""
     words = {wake_word.lower()} | (set(_WAKE_VARIANTS) if wake_word.lower() == "friday" else set())

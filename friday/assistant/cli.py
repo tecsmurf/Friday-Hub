@@ -1016,9 +1016,22 @@ def run_intent(intent, text: str) -> None:
         else:
             web.do_routine(intent.title)
     else:
+        if not _agents_installed():
+            # No coding agent on this PC: answer with Friday's own brain instead of failing.
+            do_chat(text)
+            return
         from friday.cli import run as run_task
 
         run_task(task=[text], agent=None)
+
+
+def _agents_installed() -> bool:
+    import os
+    import shutil
+
+    cmds = (os.environ.get("CLAUDE_CODE_CMD", "claude"), os.environ.get("CODEX_CMD", "codex"),
+            os.environ.get("OPENCLAW_CMD", "openclaw"))
+    return any(shutil.which(c) for c in cmds)
 
 
 # ── agenda / schedule / cancel ─────────────────────────────────────────
