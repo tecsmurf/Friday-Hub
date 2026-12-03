@@ -14,6 +14,7 @@ Two ways to talk:
 import asyncio
 import re
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Callable, Iterator
 
@@ -195,6 +196,9 @@ def handle(text: str, understand=None, run_intent=None, say: Callable[[str], Non
     run_intent = run_intent or assistant_cli.run_intent
 
     intent = asyncio.run(understand(text, use_llm=True))
+    from friday import flight
+
+    flight.record("understood", kind=intent.kind, title=intent.title, action=intent.action)
     if say and intent.kind in _SLOW_KINDS:
         say("On it. This may take a minute.")
 
@@ -349,6 +353,10 @@ class Conversation:
         STOP.clear()  # a new request: she may talk again
         self.interrupt.clear()
         console.print(Text(f"  You: {command}", style="bold"))
+        from friday import flight
+
+        flight.record("request", text=command)
+        started = time.monotonic()
         from friday.voice import levels
 
         levels.set_mode("thinking", command)
@@ -364,6 +372,12 @@ class Conversation:
             try:
                 result["answer"] = (self.handler or handle)(command, say=say)
             except Exception as exc:
+                import traceback
+
+                from friday import flight as _flight
+
+                _flight.record("error", where="request", text=command, error=repr(exc),
+                               trace=traceback.format_exc()[-1500:])
                 result["answer"] = f"Sorry, something went wrong: {exc}"
 
         worker = threading.Thread(target=work, name=f"friday-request-{task}", daemon=True)
@@ -371,10 +385,12 @@ class Conversation:
         while worker.is_alive():
             worker.join(0.1)
             if self.interrupt.is_set():  # "Friday!" mid-task: leave it running in the background, unheard
+                flight.record("interrupted", text=command, seconds=time.monotonic() - started)
                 self._task += 1
                 levels.set_mode("listening", "Yes, boss?")
                 return True
         answer = result.get("answer", "")
+        flight.record("answer", text=answer, seconds=time.monotonic() - started)
         self.last_answer = answer
         self.reply(answer)
         if self.always_on:  # learn from what just happened (failures, corrections, the session so far)

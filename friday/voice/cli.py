@@ -109,6 +109,9 @@ def _owner_voice(audio, heard: str) -> bool:
 
         console.print(Text(f"  (ignored, not the boss's voice {score}: {heard})", style="dim"))
         log.info("Ignored a voice that isn't the boss's (score %.3f): %s", score, heard)
+        from friday import flight
+
+        flight.record("not_the_boss", text=heard, score=score)
         levels.set_mode("listening", "That didn't sound like the boss, so I ignored it.")
     return ok
 
@@ -276,6 +279,10 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                 levels.set_mode("listening", f"Typed: {text[:70]}")
         finally:
             mic.muted = True
+        from friday import flight
+
+        flight.record("dictation", phrases=len(session.typed), words=len("".join(session.typed).split()),
+                      avg_latency=(sum(session.latencies) / len(session.latencies)) if session.latencies else None)
         if session.latencies:
             log.info("Dictation: %d phrases, typed %.2fs (avg) after each pause", len(session.latencies),
                      sum(session.latencies) / len(session.latencies))
@@ -326,6 +333,9 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                     console.print(Text(f"  (my own voice, ignored: {text})", style="dim"))
                     continue  # the tail of her own sentence from the speakers
                 woke, request = split_wake(text, wake)
+                from friday import flight
+
+                flight.record("heard", text=text, for_me=bool(woke), asleep=conversation.sleeping)
                 if not woke and getattr(transcriber, "last_original", "") and text != transcriber.last_original:
                     # Hindi: the translation may move "Friday" ("how is the weather today, Friday?"),
                     # so look for the wake word in what was actually said.
@@ -557,3 +567,34 @@ def setup_cmd(
 
 def register(app: typer.Typer) -> None:
     app.add_typer(voice_app, name="voice")
+
+
+@voice_app.command("monitor")
+def monitor_cmd(
+    lines: int = typer.Option(40, "--lines", "-n", help="How many recent events to show"),
+    follow: bool = typer.Option(False, "--follow", "-f", help="Keep showing new events"),
+):
+    """What Friday heard and did: requests, how she understood them, answers, errors."""
+    import time
+
+    from friday import flight
+
+    for e in flight.recent(lines):
+        console.print(escape(flight.describe(e)))
+    if not follow:
+        return
+    seen = flight.EVENTS_PATH.stat().st_size if flight.EVENTS_PATH.exists() else 0
+    while True:
+        time.sleep(1)
+        size = flight.EVENTS_PATH.stat().st_size if flight.EVENTS_PATH.exists() else 0
+        if size > seen:
+            with open(flight.EVENTS_PATH, encoding="utf-8") as f:
+                f.seek(seen)
+                for line in f:
+                    try:
+                        import json
+
+                        console.print(escape(flight.describe(json.loads(line))))
+                    except ValueError:
+                        pass
+            seen = size

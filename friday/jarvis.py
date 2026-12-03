@@ -362,8 +362,16 @@ def _run_with_orb(kwargs: dict) -> bool:
         try:
             run_jarvis(**kwargs)
             log.info("Friday's listening loop ended")
+            from friday import flight
+
+            flight.record("stopped", reason="listening loop ended")
         except BaseException:
             log.exception("Friday stopped with an error")
+            import traceback
+
+            from friday import flight
+
+            flight.record("crash", trace=traceback.format_exc()[-2000:])
         finally:
             window.root.after(0, window.close)
 
