@@ -186,6 +186,9 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                     request = clean_command(unwoken[0])
                 unwoken = None
                 if not request:
+                    from friday.voice import language
+
+                    language.set_current("en", "")  # "Friday" alone tells nothing about the language
                     conversation.reply("Yes?")
                     request = next(_hear(mic, transcriber, settings, once=True), "")
                     if not request:

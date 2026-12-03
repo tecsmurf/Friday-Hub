@@ -4,6 +4,7 @@ automate, daemon, calendar.
 """
 
 import asyncio
+import re
 import subprocess
 import sys
 from datetime import datetime, timedelta
@@ -1006,7 +1007,10 @@ def run_intent(intent, text: str) -> None:
         if intent.kind == "research":
             web.do_research(intent.title)
         elif intent.kind == "web_search":
-            web.do_search(intent.title)
+            if wants_answer(text) or _speaking():
+                do_agent(text, "research")  # "who is the champion?" wants the answer, not ten links
+            else:
+                web.do_search(intent.title)
         elif intent.kind == "web_open":
             web.do_open(url)
         elif intent.kind == "screenshot":
@@ -1017,6 +1021,22 @@ def run_intent(intent, text: str) -> None:
             web.do_routine(intent.title)
     else:
         do_agent(text)
+
+
+_QUESTION_RE = re.compile(r"^(?:(?:ok(?:ay)?|so|hey|please|can you|could you|will you|would you)[, ]+)*"
+                          r"(?:who|what|when|where|which|why|how|whose|is|are|was|were|did|does|do|will|tell me|"
+                          r"explain|give me|find out)\b", re.I)
+
+
+def wants_answer(text: str) -> bool:
+    """A question ("who is...", "tell me...") rather than "search for X" (which shows the links)."""
+    text = (text or "").strip()
+    return bool(_QUESTION_RE.match(text)) and not re.match(r"^(?:search|google|look up|find links)\b", text, re.I)
+
+
+def _speaking() -> bool:
+    """True inside a voice session (a list of links is useless read aloud)."""
+    return bool(getattr(console, "record", False))
 
 
 def do_agent(task: str, agent: str | None = None) -> None:

@@ -785,6 +785,26 @@ async def parse_with_llm(text: str, now: datetime | None = None) -> Intent:
                   repeat=opt("repeat"), action=action, source="llm", extra=extra)
 
 
+# Words a request must contain before the model's guess of these kinds is believed. The small local model
+# sometimes files "make a notepad file and write about yourself" as a note, or "who is the champion?" as a
+# list of search links; those then go to the agents instead.
+_KIND_CLUES = {
+    "note_add": r"\b(?:remember|note|write (?:it |that )?down|don'?t forget)\b",
+    "note_find": r"\b(?:remember|note|notes|told you|where did i)\b",
+    "note_forget": r"\b(?:forget|delete|remove)\b",
+    "web_search": r"\b(?:search|google|look up|links|results|websites?)\b",
+}
+_FILE_RE = re.compile(r"\b(?:notepad|text file|word file|document|\.txt|file on (?:my |the )?desktop)\b", re.I)
+
+
+def _plausible(intent: Intent, text: str) -> bool:
+    """Whether to trust the model's classification of ``text``."""
+    if _FILE_RE.search(text) and intent.kind.startswith("note"):
+        return False
+    clue = _KIND_CLUES.get(intent.kind)
+    return not clue or bool(re.search(clue, text, re.I))
+
+
 async def understand(text: str, now: datetime | None = None, use_llm: bool = True) -> Intent:
     """Rules first, then the LLM, then treat it as an agent task."""
     intent = parse_rules(text, now=now)
@@ -792,7 +812,10 @@ async def understand(text: str, now: datetime | None = None, use_llm: bool = Tru
         return intent
     if use_llm:
         try:
-            return await parse_with_llm(text, now=now)
+            guess = await parse_with_llm(text, now=now)
+            if _plausible(guess, text):
+                return guess
+            log.info("LLM guessed %s for %r; not trusting it", guess.kind, text)
         except Exception as exc:
             log.info("LLM intent parsing unavailable: %s", exc)
     if looks_like_question(text):

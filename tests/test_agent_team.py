@@ -90,3 +90,30 @@ def test_write_file_asks_first(tmp_path, monkeypatch):
 def test_cli_hints_are_not_mistaken_for_results():
     assert team._drop_cli_hints('  No todos. Add one with: friday todo add "buy milk" --due friday') == "No todos."
     assert team._drop_cli_hints("  You have 2 todos: buy milk; call mom.") == "You have 2 todos: buy milk; call mom."
+
+
+def test_untrusted_model_guesses_are_dropped():
+    from friday.assistant.intent import Intent, _plausible
+
+    assert not _plausible(Intent("note_add", "about myself"), "make a notepad file on desktop and write about yourself")
+    assert not _plausible(Intent("web_search", "wwe champion"), "can you tell me who is the current wwe champion")
+    assert _plausible(Intent("web_search", "laptops"), "google the best laptop under 60000")
+    assert _plausible(Intent("note_add", "wifi is abc"), "remember that the wifi is abc")
+
+
+def test_questions_get_answers_not_links():
+    from friday.assistant.cli import wants_answer
+
+    assert wants_answer("Can you tell me who is the current world heavyweight champion in WWE")
+    assert not wants_answer("search for cheap flights to goa")
+
+
+def test_create_file_never_overwrites_without_asking(tmp_path, monkeypatch):
+    from friday.web import safety
+
+    monkeypatch.setattr(team, "special_folder", lambda folder: tmp_path)
+    assert "Saved" in team.create_file("About Friday", "I am Friday.")
+    assert (tmp_path / "About Friday.txt").read_text() == "I am Friday."
+    monkeypatch.setattr(safety, "ask_user", lambda q: False)
+    assert "said no" in team.create_file("About Friday.txt", "new")
+    assert (tmp_path / "About Friday.txt").read_text() == "I am Friday."

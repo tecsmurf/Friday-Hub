@@ -206,6 +206,44 @@ def write_file(path: str, content: str) -> str:
     return f"Wrote {len(content)} characters to {p}"
 
 
+_SHELL_NAMES = {"desktop": "Desktop", "documents": "Personal", "downloads": "{374DE290-123F-4565-9164-39C4925E467B}",
+                "pictures": "My Pictures", "music": "My Music", "videos": "My Video"}
+
+
+def special_folder(name: str) -> Path:
+    """The real Desktop/Documents/Downloads folder (Windows may move them, e.g. into OneDrive)."""
+    key = name.lower().strip()
+    key = {"document": "documents", "download": "downloads", "picture": "pictures"}.get(key, key)
+    if key not in _SHELL_NAMES:
+        raise ValueError(f"Unknown folder {name}; use desktop, documents, downloads, pictures, music or videos")
+    try:
+        import os
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                            r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders") as k:
+            path = Path(os.path.expandvars(winreg.QueryValueEx(k, _SHELL_NAMES[key])[0]))
+        if path.is_dir():
+            return path
+    except (ImportError, OSError):
+        pass
+    return Path.home() / key.title()
+
+
+def create_file(name: str, content: str, folder: str = "desktop") -> str:
+    """Write a new text file (a note, letter, list...) in the Desktop, Documents or Downloads folder."""
+    from friday.web.safety import ask_user
+
+    name = re.sub(r'[<>:"/\\|?*]+', " ", name).strip() or "Friday note"
+    if not Path(name).suffix:
+        name += ".txt"
+    path = special_folder(folder) / name
+    if path.exists() and not ask_user(f"replace the existing file {name} in {folder}"):
+        return "The user said no; the file was not changed."
+    path.write_text(content, encoding="utf-8")
+    return f"Saved {len(content.split())} words to {path}"
+
+
 def email_today() -> str:
     from friday.assistant import gmail
 
@@ -258,6 +296,10 @@ TOOLS = {t.name: t for t in [
          {"pattern": ("string", "regex"), "path": ("string", "folder path")}, search_code),
     Tool("write_file", "Create or overwrite a text file (the user is asked first).",
          {"path": ("string", "file path"), "content": ("string", "the whole new file content")}, write_file),
+    Tool("create_file", "Create a new text file (note, letter, essay, list, code) in the user's desktop, documents "
+         "or downloads folder, with the full text you write. Use this whenever asked to make/write a file.",
+         {"name": ("string", "file name, e.g. About Friday.txt"), "content": ("string", "the whole text"),
+          "folder": ("string", "desktop, documents or downloads")}, create_file, required=("name", "content")),
     Tool("email_today", "Today's emails (read-only).", {}, email_today),
     Tool("email_follow_ups", "Email threads waiting for the user's reply (read-only).", {}, email_follow_ups),
     Tool("remember", "Save a fact about the user for later.", {"fact": ("string", "the fact")}, remember),
@@ -294,10 +336,12 @@ AGENTS = {a.name: a for a in [
     Agent("desktop", "Controls the PC: apps, volume, brightness, files, screenshots, power, music.",
           "You are Friday's desktop agent. You can't see the PC yourself, so ALWAYS call friday_command first: "
           "'computer status' tells battery, storage, CPU and memory; 'open X', 'close X', 'set the volume to N', "
-          "'take a screenshot', 'find my X file'. One command per call, then answer from what it returned.",
-          ["friday_command"],
+          "'take a screenshot', 'find my X file'. To make a file (notepad/text/letter), write the text yourself and "
+          "call create_file. One command per call, then answer from what it returned.",
+          ["friday_command", "create_file"],
           r"open|close|launch|volume|brightness|screen|screenshot|lock|shut ?down|restart|play|pause|music|app|"
-          r"window|desktop|folder|downloads|wifi|bluetooth|battery|storage|disk|cpu|ram|laptop|pc|computer"),
+          r"window|desktop|folder|downloads|notepad|text file|document|save|wifi|bluetooth|battery|"
+          r"storage|disk|cpu|ram|laptop|pc|computer"),
     Agent("planner", "Organises the user's time: todos, reminders, appointments, alarms, lists, agenda.",
           "You are Friday's planning agent. Use friday_command to add, list and change todos, reminders, "
           "appointments, alarms and lists, one command per call, then summarise.",
@@ -310,7 +354,7 @@ AGENTS = {a.name: a for a in [
           r"mail|email|gmail|inbox|follow ?ups?|replied|reply"),
     Agent("general", "Talks, explains, gives advice and opinions, and remembers things about the user.",
           "You are Friday, a warm, witty personal assistant like J.A.R.V.I.S. Use recall for anything personal.",
-          ["recall", "remember", "web_search"], ""),
+          ["recall", "remember", "web_search", "create_file"], ""),
 ]}
 
 
