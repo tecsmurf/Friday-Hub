@@ -948,6 +948,10 @@ def run_intent(intent, text: str) -> None:
         do_dictate(intent)
     elif intent.kind == "voice_lock":
         do_voice_lock(intent.action or "enrol")
+    elif intent.kind == "open_search":
+        from friday.assistant.actions import web_search
+
+        _ok(web_search(intent.action or "google", intent.title))
     elif intent.kind == "chrome_profile":
         from friday.assistant.actions import open_chrome_profile
 

@@ -24,7 +24,7 @@ from friday.assistant.timeparse import (
 
 log = logging.getLogger(__name__)
 
-KINDS = ("dictate", "chrome_profile", "voice_lock", "todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
+KINDS = ("dictate", "chrome_profile", "open_search", "voice_lock", "todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
          "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system", "call",
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
@@ -340,6 +340,9 @@ def _direct_action(raw: str) -> Intent | None:
     played = actions.parse_play(raw)
     if played:
         return Intent("play", title=played[0], action=played[1])
+    searched = actions.parse_web_search(raw)
+    if searched:
+        return Intent("open_search", title=searched[1], action=searched[0])
     return None
 
 
@@ -591,7 +594,9 @@ _STATUS_RE = re.compile(r"^(?:how(?:'s| is| are) (?:my |the |this )?(?:battery|c
                         r"(?: (?:doing|running|holding up|performing|health|status))?(?: right now| now| today)?|"
                         r"(?:is|are) (?:my |the )?(?:computer|pc|laptop|system) (?:ok(?:ay)?|fine|healthy|alright)|"
                         r"(?:battery|computer|pc|laptop|system) (?:status|level|health)|how much (?:battery|disk space|"
-                        r"space|storage)(?: (?:is left|do i have|left))?|(?:check )?(?:my )?(?:battery|disk space|storage))$",
+                        r"space|storage)(?: (?:is left|do i have|left))?|(?:check )?(?:my )?(?:battery|disk space|storage)|"
+                        r"what(?:'s| is) (?:my |the )?(?:battery|charge)(?: level| percentage| left| at)?|"
+                        r"(?:is|am) (?:my |the |i )?(?:laptop |battery )?(?:charging|plugged in))$",
                         re.I)
 _SCREEN_RE = re.compile(r"^(?:what(?:'s| is) on (?:my|the) screen|(?:read|describe|summari[sz]e|explain) (?:my|the|this) "
                         r"screen|look at (?:my|the) screen(?: and)?|what does (?:this|the) (?:error|message|window|popup) "
@@ -867,7 +872,7 @@ def _plausible(intent: Intent, text: str) -> bool:
 
 _PLAIN_Q_RE = re.compile(r"^(?:who|what|when|where|why|which|how (?:many|much|old|far|long|big|tall|does|do|did|is|are)"
                          r"|tell me (?:a|an|some) (?:joke|fact|story|riddle)|(?:write|compose|make up) (?:me )?(?:a|an) "
-                         r"(?:short )?(?:poem|story|joke|song|haiku|limerick)|explain|define)\b", re.I)
+                         r"(?:short )?(?:poem|story|joke|song|haiku|limerick)|explain|define|translate|how do (?:you|i) say)\b", re.I)
 _PERSONAL_RE = re.compile(r"\b(?:my|mine|i|i'm|i've|our|remind|schedule|book|open|play|email|mail|inbox|calendar|"
                           r"todo|to-do|note|notes|file|files|folder|search|weather|news|ticket|call|message|send|set|"
                           r"turn|timer|alarm|meeting|appointment|reminder|screen|battery|computer|laptop|pc|"

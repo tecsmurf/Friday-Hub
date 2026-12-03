@@ -226,3 +226,37 @@ def test_played_songs_become_hints(monkeypatch, tmp_path):
     monkeypatch.setattr(actions, "SONGS_PATH", tmp_path / "songs.json")
     actions.remember_song("Tera Ban Jaunga (From Kabir Singh)")
     assert actions.song_prompt().startswith("Friday, play Tera Ban Jaunga, Darkhast")
+
+
+# ── Self-test findings, 3 Dec evening ──────────────────────────────────
+
+def test_battery_questions_go_to_pc_status():
+    from friday.assistant.intent import parse_rules
+
+    for text in ("what's my battery", "what is the battery level", "is my laptop charging", "am i plugged in"):
+        intent = parse_rules(text)
+        assert intent and intent.kind == "pc_status", text
+
+
+def test_search_a_site_opens_its_results(monkeypatch):
+    from friday.assistant import actions
+    from friday.assistant.intent import parse_rules
+
+    assert actions.parse_web_search("search google for best pizza in jaipur") == ("google", "best pizza in jaipur")
+    assert actions.parse_web_search("look up iphone 16 on amazon") == ("amazon", "iphone 16")
+    assert actions.parse_web_search("google weather tomorrow") is None  # spoken answer, not a page
+    assert actions.parse_web_search("search the repo for todo") is None
+    intent = parse_rules("search youtube for lofi beats")
+    assert intent.kind == "open_search" and intent.action == "youtube" and intent.title == "lofi beats"
+    assert parse_rules("play darkhast on spotify").kind == "play"
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda url, *a, **k: opened.append(url))
+    assert actions.web_search("google", "best pizza") == "Searching Google for best pizza."
+    assert opened == ["https://www.google.com/search?q=best+pizza"]
+
+
+def test_translate_is_a_plain_question():
+    from friday.assistant.intent import is_plain_question
+
+    assert is_plain_question("translate good morning to hindi")
+    assert is_plain_question("how do you say thank you in hindi")

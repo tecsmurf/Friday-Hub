@@ -113,13 +113,14 @@ async def run_agent(
             history="\n".join(f"{i}. {line}" for i, line in enumerate(result.transcript[-12:], 1)) or "(none)",
             url=browser.page.url,
             title=page.title,
-            text=page.text[:3500] or "(empty)",
-            elements="\n".join(e.describe() for e in elements[:120]) or "(none)",
+            text=page.text[:2400] or "(empty)",
+            elements="\n".join(e.describe() for e in elements[:70]) or "(none)",
         )
         try:
             decision = parse_json_object(await llm(prompt))
         except Exception as exc:
-            result.answer = f"I couldn't get a decision from the AI model: {exc}"
+            log.warning("web agent: no decision from the model: %s", exc)
+            result.answer = "Sorry, my AI model couldn't work through that page. Try asking it another way."
             break
         action = str(decision.get("action", "")).lower()
         target = str(decision.get("target") or "")

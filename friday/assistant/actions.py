@@ -268,3 +268,46 @@ def remember_song(name: str) -> None:
 def song_prompt() -> str:
     names = list(dict.fromkeys(_played_songs()[::-1] + _KNOWN_SONGS))[:45]
     return "Friday, play " + ", ".join(names) + " on Spotify or YouTube. Hindi and Punjabi song names."
+
+
+# ── "search google for ..." opens the results page ─────────────────────
+
+_SITES = {
+    "google": "https://www.google.com/search?q={}",
+    "youtube": "https://www.youtube.com/results?search_query={}",
+    "bing": "https://www.bing.com/search?q={}",
+    "amazon": "https://www.amazon.in/s?k={}",
+    "flipkart": "https://www.flipkart.com/search?q={}",
+    "wikipedia": "https://en.wikipedia.org/w/index.php?search={}",
+    "maps": "https://www.google.com/maps/search/{}",
+    "google maps": "https://www.google.com/maps/search/{}",
+}
+_SITE_NAMES = "|".join(sorted((re.escape(k) for k in _SITES), key=len, reverse=True))
+_WEB_SEARCH_RES = [
+    # "search google for best pizza", "search for X on youtube", "look up X on amazon"
+    re.compile(rf"^(?:please\s+)?(?:search|look up|find)\s+(?:on\s+)?(?P<site>{_SITE_NAMES})\s+(?:for\s+)?(?P<q>.+)$", re.I),
+    re.compile(rf"^(?:please\s+)?(?:search|look up|find)\s+(?:for\s+)?(?P<q>.+?)\s+(?:on|in)\s+(?P<site>{_SITE_NAMES})$",
+               re.I),
+]
+
+
+def parse_web_search(raw: str) -> tuple[str, str] | None:
+    """('google', 'best pizza in jaipur') for "search google for best pizza in jaipur"."""
+    text = " ".join(raw.strip(" .!?").split())
+    for pattern in _WEB_SEARCH_RES:
+        m = pattern.match(text)
+        if m:
+            query = m.group("q").strip(" .,!?")
+            if query:
+                return m.group("site").lower(), query
+    return None
+
+
+def web_search(site: str, query: str) -> str:
+    """Open the site's search results in the default browser."""
+    import urllib.parse
+    import webbrowser
+
+    url = _SITES.get(site, _SITES["google"]).format(urllib.parse.quote_plus(query))
+    webbrowser.open(url)
+    return f"Searching {site.title()} for {query}."

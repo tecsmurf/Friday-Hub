@@ -51,6 +51,13 @@ CASES: list[tuple[str, str | None, list[str]]] = [
     ("call me boss", "call_me", ["boss"]),
     ("write a short poem about rain", None, []),
     ("what did I ask you a minute ago", None, []),
+    ("what's my battery", "pc_status", []),
+    ("is my laptop charging", "pc_status", []),
+    ("search google for best pizza in jaipur", "open_search", ["google.com/search"]),
+    ("look up iphone 16 on amazon", "open_search", ["amazon"]),
+    ("translate good morning to hindi", None, []),
+    ("lock my computer", None, ["lock"]),
+    ("mute the volume", None, ["mute"]),
 
 ]
 
@@ -76,6 +83,13 @@ def _no_screen_side_effects(opened: list[str]) -> None:
     os.startfile = lambda target, *a: opened.append(f"startfile {target}")
     webbrowser.open = lambda url, *a, **k: opened.append(f"browser {url}") or True
     actions._press_play_on_spotify_web = lambda *a, **k: True
+    # Lock, volume, brightness, screenshots, sleep: recorded, never done to the real laptop.
+
+    def system_action(action):
+        opened.append(f"system {action}")
+        return f"(test) {action}"
+
+    desktop.system_action = system_action
 
 
 def run(cases) -> str:
