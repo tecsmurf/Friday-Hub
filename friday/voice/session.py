@@ -234,6 +234,7 @@ _NOISE_LINE_RE = re.compile(
     r"[A-Za-z_.]+(?:Error|Exception|Warning): |\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+ (?:DEBUG|INFO|WARNING|ERROR) )"
 )
 _EXCEPTION_LINE_RE = re.compile(r"^[A-Za-z_.]*(?:Error|Exception|Interrupt|Exit)\b:?")
+_SPINNER_RE = re.compile(r"[⠀-⣿] [^\n⠀-⣿]*?\.\.\.")
 
 
 def drop_tracebacks(printed: str) -> str:
@@ -242,6 +243,8 @@ def drop_tracebacks(printed: str) -> str:
     Nothing from Python's internals should ever be spoken or shown in the orb.
     A traceback's code lines (indented under its ``File "..."`` lines) go too.
     """
+    # Spinner frames ("⠋ Checking the weather...") share a line with what was printed under them.
+    printed = _SPINNER_RE.sub("\n", printed)
     out, in_trace, in_args = [], False, False
     for line in printed.splitlines():
         stripped = line.strip()

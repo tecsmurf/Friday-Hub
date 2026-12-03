@@ -516,7 +516,9 @@ def do_everyday(intent):
                 _fail("How long should the timer be? e.g. \"set a 10 minute timer\"", code=2)
             minutes = intent.duration
             _assistant().remind(f"Your {extras.timer_label(minutes)} is done", datetime.now() + timedelta(minutes=minutes))
-            _ok(f"Timer set for {extras.timer_label(minutes).removesuffix(' timer')}.")
+            label = extras.timer_label(minutes).removesuffix(" timer")
+            label = re.sub(r"\b(\d+) minute$", lambda m: m.group(0) + ("s" if m.group(1) != "1" else ""), label)
+            _ok(f"Timer set for {label}.")
         elif intent.kind == "alarm":
             if not intent.when:
                 _fail("What time should I wake you? e.g. \"wake me up at 7am\"", code=2)

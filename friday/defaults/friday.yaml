@@ -185,7 +185,8 @@ voice:
   max_record_seconds: 15
   listen_timeout_seconds: 8      # push-to-talk gives up if you don't speak
   wake_word: friday              # for `friday voice --wake`
-  follow_up_seconds: 5           # after an answer, a follow-up needs no "Friday" for this long (0 = off)
+  follow_up_seconds: 5           # after Friday asks you something, answer without "Friday" for this long (0 = off)
+  follow_up_mode: questions      # questions: only after she asked something | always: after every answer
   # Speech output: auto (pyttsx3, then the OS voice) | pyttsx3 | system | none
   tts_engine: auto
   tts_voice: ""                  # part of a voice name, e.g. "Zira" or "David" on Windows

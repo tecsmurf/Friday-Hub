@@ -337,7 +337,7 @@ def test_follow_up_without_the_wake_word(assistant, monkeypatch):
     from friday import jarvis
     from friday.config import config
 
-    monkeypatch.setitem(config, "voice", {**config.get("voice", {}), "follow_up_seconds": 5})
+    monkeypatch.setitem(config, "voice", {**config.get("voice", {}), "follow_up_seconds": 5, "follow_up_mode": "always"})
     heard = iter(["Friday, add todo buy milk.", "And add todo buy eggs.", "add todo buy bread"])
 
     class ScriptTranscriber:

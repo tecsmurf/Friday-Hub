@@ -587,7 +587,9 @@ _PROJECT_SUFFIX_RE = re.compile(r"^(.+?)\s+(?:in|on|for)\s+(?:my\s+|the\s+)?(.+?
 
 _FIND_FILE_RE = re.compile(r"^(?:find|locate|where(?:'s| is))\s+(?:my|the)\s+(?:latest\s+|last\s+|newest\s+)?"
                            r"(.+?)(?:\s+(?:file|files|document))?$", re.I)
-_STATUS_RE = re.compile(r"^(?:how(?:'s| is) (?:my |the )?(?:battery|computer|pc|laptop|system)|"
+_STATUS_RE = re.compile(r"^(?:how(?:'s| is| are) (?:my |the |this )?(?:battery|computer|pc|laptop|system)"
+                        r"(?: (?:doing|running|holding up|performing|health|status))?(?: right now| now| today)?|"
+                        r"(?:is|are) (?:my |the )?(?:computer|pc|laptop|system) (?:ok(?:ay)?|fine|healthy|alright)|"
                         r"(?:battery|computer|pc|laptop|system) (?:status|level|health)|how much (?:battery|disk space|"
                         r"space|storage)(?: (?:is left|do i have|left))?|(?:check )?(?:my )?(?:battery|disk space|storage))$",
                         re.I)
@@ -863,11 +865,28 @@ def _plausible(intent: Intent, text: str) -> bool:
     return not clue or bool(re.search(clue, text, re.I))
 
 
+_PLAIN_Q_RE = re.compile(r"^(?:who|what|when|where|why|which|how (?:many|much|old|far|long|big|tall|does|do|did|is|are)"
+                         r"|tell me (?:a|an|some) (?:joke|fact|story|riddle)|(?:write|compose|make up) (?:me )?(?:a|an) "
+                         r"(?:short )?(?:poem|story|joke|song|haiku|limerick)|explain|define)\b", re.I)
+_PERSONAL_RE = re.compile(r"\b(?:my|mine|i|i'm|i've|our|remind|schedule|book|open|play|email|mail|inbox|calendar|"
+                          r"todo|to-do|note|notes|file|files|folder|search|weather|news|ticket|call|message|send|set|"
+                          r"turn|timer|alarm|meeting|appointment|reminder|screen|battery|computer|laptop|pc|"
+                          r"yesterday|earlier|before|last time|ago)\b", re.I)
+
+
+def is_plain_question(text: str) -> bool:
+    """A general knowledge or creative request: answered by the chat model, no intent guessing needed."""
+    t = " ".join(text.split())
+    return bool(_PLAIN_Q_RE.match(t)) and not _PERSONAL_RE.search(t) and not _CODE_WORDS_RE.search(t)
+
+
 async def understand(text: str, now: datetime | None = None, use_llm: bool = True) -> Intent:
     """Rules first, then the LLM, then treat it as an agent task."""
     intent = parse_rules(text, now=now)
     if intent:
         return intent
+    if is_plain_question(text):  # skip the 2-3 s intent model: it would only say "chat"
+        return Intent("chat", title=text, source="fast")
     if use_llm:
         try:
             guess = await parse_with_llm(text, now=now)

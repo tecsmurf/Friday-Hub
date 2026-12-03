@@ -48,6 +48,13 @@ def _clock() -> float:
     return time.monotonic()
 
 
+def _follow_up_mode() -> str:
+    """"questions": no "Friday" needed only right after she asked something; "always": after every answer."""
+    from friday.config import config
+
+    return str((config.get("voice", {}) or {}).get("follow_up_mode") or "questions").lower()
+
+
 def _follow_up_seconds() -> float:
     from friday.config import config
 
@@ -414,7 +421,9 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                     dictate(dictation_request)
                     mic.flush()
                     mic.muted = False
-                if follow_up > 0 and not conversation.sleeping and not is_exit(request):
+                asked_back = (conversation.last_answer or "").rstrip().endswith("?")
+                if (follow_up > 0 and not conversation.sleeping and not is_exit(request)
+                        and (asked_back or _follow_up_mode() == "always")):
                     # Allow for the follow-up being spoken and transcribed before we see it.
                     follow_until = _clock() + follow_up + settings.max_seconds / 2
                 console.print(Text(f'  Listening for "{wake.title()}"...', style="dim"))
