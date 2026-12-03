@@ -70,3 +70,11 @@ def test_auto_language_uses_multilingual_model(monkeypatch):
     monkeypatch.setattr(language, "mode", lambda: "en")
     t = listen.Transcriber(model="base.en")
     assert not t.auto and t.model_name == "base.en"
+
+
+def test_hindi_wake_word():
+    from friday.voice.session import split_wake, strip_wake_anywhere
+
+    assert split_wake("फ्राइडे, आज मौसम कैसा है?") == (True, "आज मौसम कैसा है")
+    assert strip_wake_anywhere("How is the weather today on Friday?") == "How is the weather today"
+    assert split_wake("move my meeting to friday") == (False, "")
