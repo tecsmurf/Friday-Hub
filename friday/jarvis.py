@@ -336,8 +336,12 @@ def _run_with_orb(kwargs: dict) -> bool:
             window.root.after(0, window.close)
 
     threading.Thread(target=body, name="friday-jarvis", daemon=True).start()
-    window.run()  # closing the orb stops Friday
-    return True
+    window.run()  # "Quit Friday" in the orb's menu stops Friday
+    # Leave at once: tearing down audio streams while another thread still plays can crash Windows' heap.
+    import os
+
+    logging.shutdown()
+    os._exit(0)
 
 
 def orb_cmd(
@@ -388,6 +392,36 @@ def windows_task_command(console_window: bool = False) -> list[str]:
     return ["schtasks", "/Create", "/SC", "ONLOGON", "/TN", TASK_NAME, "/TR", task_run, "/RL", "LIMITED", "/F"]
 
 
+def startup_script_path() -> Path:
+    import os
+
+    return (Path(os.environ.get("APPDATA", "")) / "Microsoft/Windows/Start Menu/Programs/Startup"
+            / "Friday.vbs")
+
+
+def install_startup_script(console_window: bool = False) -> Path:
+    """A tiny script in the user's Startup folder that runs ``friday start`` hidden at log-on (no admin needed)."""
+    cmd = " ".join(f'""{part}""' for part in launch_command(console_window))
+    path = startup_script_path()
+    lines = ['Set sh = CreateObject("WScript.Shell")',
+             f'sh.CurrentDirectory = "{ROOT_DIR}"',
+             f'sh.Run "{cmd}", {1 if console_window else 0}, False']
+    path.write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
+    return path
+
+
+def friday_running() -> bool:
+    """Whether a ``friday start`` is already running (Windows)."""
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match "
+                              "'-m friday start' } | Measure-Object | Select-Object -ExpandProperty Count"],
+                             capture_output=True, text=True, timeout=20).stdout.strip()
+        return int(out or 0) > 0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def install_autostart(console_window: bool = False, run_now: bool = True) -> tuple[bool, str]:
     """Register ``friday start`` at log-on. Returns (ok, message)."""
     if sys.platform != "win32":
@@ -397,7 +431,16 @@ def install_autostart(console_window: bool = False, run_now: bool = True) -> tup
         return False, "Automatic install is Windows-only here. To do it yourself:\n" + text
     result = subprocess.run(windows_task_command(console_window), capture_output=True, text=True)
     if result.returncode != 0:
-        return False, f"Task Scheduler refused: {(result.stderr or result.stdout).strip()}"
+        # Log-on tasks need admin rights on many PCs; the user's own Startup folder doesn't.
+        try:
+            path = install_startup_script(console_window)
+        except OSError as exc:
+            return False, f"Task Scheduler refused ({(result.stderr or result.stdout).strip()}) and the Startup "                           f"folder didn't work either: {exc}"
+        if run_now and not friday_running():
+            subprocess.Popen(launch_command(console_window), cwd=str(ROOT_DIR),
+                             creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+        return True, (f"Friday starts each time you log in (from {path.parent.name})"
+                      + (" and is starting now." if run_now else "."))
     # `friday start` includes the scheduler, so the old daemon-only task would duplicate popups.
     subprocess.run(["schtasks", "/Delete", "/TN", OLD_DAEMON_TASK, "/F"], capture_output=True, text=True)
     if run_now:
@@ -424,6 +467,11 @@ def autostart_uninstall():
     """Stop starting Friday at log-on (and stop the running one)."""
     if sys.platform != "win32":
         show_info("Remove the systemd/launchd entry you created for Friday.")
+        return
+    script = startup_script_path()
+    if script.exists():
+        script.unlink()
+        _ok("Friday no longer starts at log-on.")
         return
     subprocess.run(["schtasks", "/End", "/TN", TASK_NAME], capture_output=True, text=True)
     result = subprocess.run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"], capture_output=True, text=True)

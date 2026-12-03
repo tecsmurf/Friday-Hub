@@ -81,9 +81,26 @@ class Orb:
         self.canvas.bind("<ButtonPress-1>", self._start_drag)
         self.canvas.bind("<B1-Motion>", self._dragging)
         self.canvas.bind("<Double-Button-1>", lambda e: self._toggle_caption())
-        self.canvas.bind("<Button-3>", lambda e: self.close())
-        self.root.bind("<Escape>", lambda e: self.close())
+        # Right-click: a menu, so a stray click doesn't switch Friday off. Esc only hides the orb.
+        self.menu = tk.Menu(self.root, tearoff=0)
+        self.menu.add_command(label="Hide orb (Friday keeps listening)", command=self.hide)
+        self.menu.add_command(label="Show/hide caption", command=self._toggle_caption)
+        self.menu.add_separator()
+        self.menu.add_command(label="Quit Friday", command=self.close)
+        self.canvas.bind("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root))
+        self.root.bind("<Escape>", lambda e: self.hide())
         self.closed = False
+        self.hidden = False
+
+    def hide(self):
+        """Hide the orb; it comes back by itself when Friday talks or works on something."""
+        self.hidden = True
+        self.root.withdraw()
+
+    def show(self):
+        self.hidden = False
+        self.root.deiconify()
+        self.root.attributes("-topmost", True)
 
     def _start_drag(self, event):
         self._drag = (event.x, event.y)
@@ -166,7 +183,10 @@ class Orb:
         if self.closed:
             return
         try:
-            self.draw()
+            if self.hidden and self.source().get("mode") in ("speaking", "thinking"):
+                self.show()
+            if not self.hidden:
+                self.draw()
         except Exception:  # never let drawing kill Friday
             pass
         self.root.after(33, self._tick)
