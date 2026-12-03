@@ -287,6 +287,7 @@ def test_project_task_runs_in_the_project(monkeypatch, tmp_path):
     monkeypatch.setitem(config, "desktop", {"projects": {"my website": str(tmp_path / "site")}})
     seen = []
     monkeypatch.setattr(main_cli, "run", lambda task, agent=None: seen.append((task[0], os.getcwd())))
+    monkeypatch.setattr(assistant_cli, "_agents_installed", lambda: True)
     before = os.getcwd()
     intent = parse_rules("in my website project, fix the header", now=NOW)
     assistant_cli.run_intent(intent, "in my website project, fix the header")

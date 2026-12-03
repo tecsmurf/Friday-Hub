@@ -106,7 +106,17 @@ def friday_command(command: str) -> str:
     finally:
         printed = console.export_text(clear=True)
         console.record = False
-    return printed.strip()[:_OUT_LIMIT] or "Done."
+    return _drop_cli_hints(printed)[:_OUT_LIMIT] or "Done."
+
+
+# "Add one with: friday todo add ..." / "Reminders pop up while `friday daemon run` ..." (CLI tips, not results)
+_HINT_RE = re.compile(r"(?i)[^\n.]*?\b(?:add one|try|run|use|start it|with|while)\b[^\n]*?`?friday [a-z][^\n]*")
+
+
+def _drop_cli_hints(text: str) -> str:
+    """Remove CLI hints from command output, which a model mistakes for things it did."""
+    text = _HINT_RE.sub("", text)
+    return "\n".join(line.rstrip() for line in text.splitlines() if line.strip()).strip()
 
 
 def _roots() -> list[Path]:
@@ -122,9 +132,10 @@ def _safe_path(path: str) -> Path:
     if not p.is_absolute():
         p = Path.cwd() / p
     p = p.resolve()
-    if not any(p == r.resolve() or r.resolve() in p.parents for r in _roots()):
+    root = next((r.resolve() for r in _roots() if p == r.resolve() or r.resolve() in p.parents), None)
+    if root is None:
         raise PermissionError(f"{p} is outside your home folder and projects")
-    parts = {x.lower() for x in p.parts}
+    parts = {x.lower() for x in p.relative_to(root).parts}
     if parts & {".ssh", ".gnupg", "appdata"} or p.name.lower() in (".env", "credentials.json", "token.json"):
         raise PermissionError("That file holds secrets; I won't touch it")
     return p
@@ -281,7 +292,9 @@ AGENTS = {a.name: a for a in [
           ["find_project", "list_files", "read_file", "search_code", "write_file"],
           r"code|coding|project|repo|bug|fix|function|file|script|program|python|javascript|html|css|readme|test"),
     Agent("desktop", "Controls the PC: apps, volume, brightness, files, screenshots, power, music.",
-          "You are Friday's desktop agent. Use friday_command for each step (one command per call).",
+          "You are Friday's desktop agent. You can't see the PC yourself, so ALWAYS call friday_command first: "
+          "'computer status' tells battery, storage, CPU and memory; 'open X', 'close X', 'set the volume to N', "
+          "'take a screenshot', 'find my X file'. One command per call, then answer from what it returned.",
           ["friday_command"],
           r"open|close|launch|volume|brightness|screen|screenshot|lock|shut ?down|restart|play|pause|music|app|"
           r"window|desktop|folder|downloads|wifi|bluetooth|battery|storage|disk|cpu|ram|laptop|pc|computer"),

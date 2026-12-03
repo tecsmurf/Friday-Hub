@@ -134,14 +134,16 @@ def test_complete_by_description(assistant):
     assert assistant.store.list_todos() == []
 
 
-def test_chat_falls_back_to_an_agent_without_a_model(monkeypatch):
+def test_chat_without_a_model_says_how_to_fix_it(monkeypatch):
+    import pytest
+    import typer
+
     from friday import cli as main_cli
     from friday.assistant import cli as assistant_cli
 
-    asked = []
-    monkeypatch.setattr(main_cli, "run", lambda task, agent=None: asked.append(task[0]))
-    assistant_cli.do_chat("who wrote hamlet")  # OLLAMA_HOST points at a closed port in tests
-    assert asked and "who wrote hamlet" in asked[0]
+    monkeypatch.setattr(main_cli, "run", lambda task, agent=None: pytest.fail("no external agent should be asked"))
+    with pytest.raises(typer.Exit):
+        assistant_cli.do_chat("who wrote hamlet")  # OLLAMA_HOST points at a closed port in tests
 
 
 def test_chat_answer_strips_thinking(monkeypatch):

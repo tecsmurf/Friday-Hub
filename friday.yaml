@@ -174,7 +174,7 @@ calls:
 desktop:
   apps: {}                       # spoken name -> program/shortcut/URI, e.g. {"music": "spotify:"}
   folders: {}                    # spoken name -> folder, e.g. {"college": "D:/College"}
-  projects: {}                   # spoken name -> code folder, e.g. {"friday hub": "C:/code/Friday-Hub"}
+  projects: {"friday hub": "C:/Users/adity/Friday-Hub", "friday": "C:/Users/adity/Friday-Hub"}   # spoken name -> code folder
   code_dirs: []                  # folders holding your projects; each subfolder becomes a project name
   search_dirs: []                # where "find my resume pdf" looks; [] = Desktop, Documents, Downloads, Pictures...
 

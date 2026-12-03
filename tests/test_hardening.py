@@ -230,10 +230,17 @@ class TestHermes:
         assert result["agent"] == "b" and a.calls == 0
 
     @pytest.mark.asyncio
-    async def test_no_agents(self, no_llm):
+    async def test_no_agents_uses_the_local_team(self, no_llm, monkeypatch):
+        from friday.agents import team
+
+        async def fake_run(task, agent_name=None, on_step=None):
+            return team.AgentResult("general", f"done: {task}")
+
+        monkeypatch.setattr(team, "run_agent", fake_run)
         brain = no_llm.HermesBrain(monitor=FakeMonitor({"a": FakeAdapter("a", installed=False)}))
         result = await brain.think("do it")
-        assert not result["success"] and "No agents" in result["output"]
+        assert result["success"] and result["output"] == "done: do it" and result["agent"] == "friday-general"
+        assert "No agents" not in result["output"]
 
 
 class TestRouter:
