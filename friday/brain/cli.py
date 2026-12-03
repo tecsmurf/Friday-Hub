@@ -35,7 +35,7 @@ def ask_cmd(
 
 
 @brain_app.command("memories")
-def memories_cmd(kind: str = typer.Option("", "--kind", help="fact | preference | web | correction | conversation")):
+def memories_cmd(kind: str = typer.Option("", "--kind", help="fact | preference | web | correction | learned | lesson | session | conversation")):
     """List what Friday remembers."""
     from friday.brain import context as ctx
 

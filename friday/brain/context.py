@@ -33,7 +33,7 @@ from friday.config import ROOT_DIR, config
 log = logging.getLogger(__name__)
 
 DB_PATH = ROOT_DIR / "data" / "context.db"
-KINDS = ("conversation", "fact", "preference", "web", "correction", "learned")
+KINDS = ("conversation", "fact", "preference", "web", "correction", "learned", "lesson", "session")
 _lock = threading.Lock()
 _embed_ok = {"ok": None}
 
@@ -324,6 +324,12 @@ def build(question: str, turns: int = 4, limit: int = 5) -> str:
     known += [f"- The user told you: {n}" for n in notes if not any(n in m.text for m in mems)]
     if known:
         parts.append("What you know about the user and from before (use only if relevant):\n" + "\n".join(known))
+    lessons = search(question, limit=3, kinds=("lesson",), min_score=0.45)
+    if lessons:
+        parts.append("Lessons from your own past mistakes (follow them):\n" + "\n".join(f"- {m.text}" for m in lessons))
+    sessions = search(question, limit=2, kinds=("session",), min_score=0.5)
+    if sessions:
+        parts.append("From earlier sessions with the boss:\n" + "\n".join(f"- {m.text}" for m in sessions))
     if _AGENDA_RE.search(question):
         agenda = _agenda_lines()
         if agenda:

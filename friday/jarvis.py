@@ -121,6 +121,37 @@ def _log_to_file() -> None:
         sys.stdout = sys.stdout or stream
         sys.stderr = sys.stderr or stream
         console.file = stream
+        # basicConfig ran while stderr was None: that handler can't write, and its
+        # "--- Logging error ---" tracebacks ended up in what Friday said.
+        for h in list(root.handlers):
+            if isinstance(h, logging.StreamHandler) and not isinstance(h, logging.FileHandler):
+                root.removeHandler(h)
+        logging.raiseExceptions = False
+        hide_console_windows()
+
+
+def hide_console_windows() -> None:
+    """No console window flashes for the commands Friday runs in the background.
+
+    Without a console of its own (pythonw at log-on), every console program
+    Friday starts (powershell, tasklist, nvidia-smi...) would pop up a black
+    window for a moment. GUI apps (Notepad, Chrome) are not affected.
+    """
+    if sys.platform != "win32" or getattr(subprocess.Popen, "_friday_hidden", False):
+        return
+    original = subprocess.Popen.__init__
+    no_window = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    detached = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+    new_console = getattr(subprocess, "CREATE_NEW_CONSOLE", 0x00000010)
+
+    def __init__(self, *args, **kwargs):
+        flags = kwargs.get("creationflags", 0) or 0
+        if not flags & (detached | new_console):
+            kwargs["creationflags"] = flags | no_window
+        original(self, *args, **kwargs)
+
+    subprocess.Popen.__init__ = __init__
+    subprocess.Popen._friday_hidden = True
 
 
 def start_scheduler(tick_seconds: int = 30, desktop: bool = True) -> threading.Thread:

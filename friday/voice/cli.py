@@ -3,6 +3,7 @@ Voice CLI: ``friday voice`` (talk to Friday), ``friday voice say``,
 ``friday voice status`` and ``friday voice setup``.
 """
 
+import logging
 from typing import Iterator
 
 import typer
@@ -10,6 +11,8 @@ from rich.markup import escape
 from rich.text import Text
 
 from friday.display import console, show_error, show_info
+
+log = logging.getLogger(__name__)
 
 voice_app = typer.Typer(
     help="Talk to Friday: speak a request and hear the answer (offline speech, optional wake word).",
@@ -122,7 +125,7 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
     import threading
 
     from friday.voice.listen import Microphone
-    from friday.voice.session import split_wake, voice_confirmer
+    from friday.voice.session import is_exit, split_wake, voice_confirmer
     from friday.web.safety import set_confirmer
 
     wake = _wake_word()
@@ -168,6 +171,46 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
             return plain_transcribe(audio)
 
     transcriber.transcribe = transcribe
+    plain_fast = getattr(transcriber, "transcribe_fast", plain_transcribe)
+
+    def dictate(req) -> None:
+        """Type what's said into Notepad until "stop dictation"."""
+        import dataclasses
+        import time
+
+        from friday.voice import dictation, levels
+        from friday.voice.listen import utterances
+
+        session = dictation.Session(req)
+        try:
+            where = session.start()
+        except Exception as exc:
+            conversation.reply(f"I couldn't start dictation: {exc}")
+            return
+        conversation.reply(f"Writing in {where}. Go ahead, and say stop dictation when you're done.")
+        fast = dataclasses.replace(settings, silence_seconds=min(settings.silence_seconds, 0.45), max_seconds=12.0)
+        mic.flush()
+        mic.muted = False
+        levels.set_mode("listening", "Dictating... say \"stop dictation\" to finish")
+        try:
+            for audio in utterances(mic.blocks(), fast, once=False):
+                heard_at = time.monotonic()
+                with hearing:
+                    text = plain_fast(audio)
+                if not text:
+                    continue
+                woke, rest = split_wake(text, wake)
+                if dictation.is_stop(text) or (woke and (not rest or dictation.is_stop(rest))):
+                    break
+                session.write(text, heard_at=heard_at)
+                console.print(Text(f"  (typed: {text})", style="dim"))
+                levels.set_mode("listening", f"Typed: {text[:70]}")
+        finally:
+            mic.muted = True
+        if session.latencies:
+            log.info("Dictation: %d phrases, typed %.2fs (avg) after each pause", len(session.latencies),
+                     sum(session.latencies) / len(session.latencies))
+        conversation.reply(session.finish())
     mic.side = queue.Queue()
 
     def barge_in() -> None:
@@ -180,7 +223,7 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                 yield mic.side.get()
 
         for audio in utterances(side_blocks(), settings, once=False):
-            if not mic.muted:
+            if not mic.muted or conversation.sleeping:
                 continue
             try:
                 heard = transcribe(audio)
@@ -216,7 +259,7 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
 
                     if split_wake(transcriber.last_original, wake)[0]:
                         woke, request = True, strip_wake_anywhere(text, wake)
-                if not woke and _clock() <= follow_until:
+                if not woke and _clock() <= follow_until and not conversation.sleeping:
                     # A follow-up right after Friday answered doesn't need the wake word.
                     from friday.voice.session import clean_command
 
@@ -224,6 +267,8 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                 follow_until = 0.0
                 if not woke:
                     console.print(Text(f"  (heard: {text})", style="dim"))
+                    if conversation.sleeping:
+                        continue  # asleep: don't even show what was heard
                     from friday.voice import levels
 
                     levels.set_mode("listening", f'Heard "{text[:60]}". Start with "Friday" so I know it\'s for me.')
@@ -235,6 +280,8 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
 
                     request = clean_command(unwoken[0])
                 unwoken = None
+                if not request and conversation.sleeping:
+                    continue  # "Friday" alone doesn't wake her; "Friday, wake up" does
                 if not request:
                     from friday.voice import language
 
@@ -267,7 +314,14 @@ def _hands_free(conversation, transcriber, speaker, ready=None) -> Iterator[str]
                     finally:
                         mic.flush()
                         mic.muted = False
-                if follow_up > 0:
+                from friday.voice import dictation as _dictation
+
+                dictation_request = _dictation.take_request()
+                if dictation_request:
+                    dictate(dictation_request)
+                    mic.flush()
+                    mic.muted = False
+                if follow_up > 0 and not conversation.sleeping and not is_exit(request):
                     # Allow for the follow-up being spoken and transcribed before we see it.
                     follow_until = _clock() + follow_up + settings.max_seconds / 2
                 console.print(Text(f'  Listening for "{wake.title()}"...', style="dim"))

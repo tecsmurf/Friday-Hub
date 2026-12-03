@@ -1,0 +1,172 @@
+"""Fixes from the 3 Dec bug list: captions, sleep/quit, dictation, Chrome profiles, songs, lessons."""
+
+import pytest
+
+from friday.assistant import actions
+from friday.assistant.intent import parse_rules
+from friday.brain import context as ctx
+from friday.brain import lessons
+from friday.voice import dictation
+from friday.voice.session import Conversation, drop_tracebacks, is_quit, is_sleep, is_wake_up
+
+
+class RecordingSpeaker:
+    name = "test"
+
+    def __init__(self):
+        self.said = []
+
+    def say(self, text):
+        self.said.append(text)
+
+
+# ── captions never show Python internals ───────────────────────────────
+
+
+def test_logging_errors_and_tracebacks_are_dropped():
+    printed = "\n".join([
+        "  Boss, ok",
+        "--- Logging error ---",
+        "Traceback (most recent call last):",
+        '  File "x.py", line 1163, in emit',
+        "    stream.write(msg + self.terminator)",
+        "AttributeError: 'NoneType' object has no attribute 'write'",
+        "Call stack:",
+        '  File "a.py", line 1, in f',
+        "Message: 'HTTP %s'",
+        "Arguments: ('GET',",
+        "URL('x'))",
+        "  Friday says hi.",
+        "Traceback (most recent call last):",
+        '  File "b", line 2',
+        "ValueError: bad",
+        "2026-12-03 16:39:19,589 INFO friday.brain.smart: Answered",
+        "  done",
+    ])
+    assert drop_tracebacks(printed) == "  Boss, ok\n  Friday says hi.\n  done"
+
+
+# ── "don't listen", "wake up", "quit" ──────────────────────────────────
+
+
+def test_sleep_wake_and_quit_phrases():
+    for phrase in ("don't listen", "stop listening", "go to sleep", "please don't listen to me", "be quiet Friday"):
+        assert is_sleep(phrase), phrase
+    for phrase in ("quit", "quit Friday", "shut down", "exit", "turn yourself off"):
+        assert is_quit(phrase), phrase
+    assert is_wake_up("wake up") and is_wake_up("start listening")
+    assert not is_sleep("don't listen to that song") and not is_quit("close the window")
+
+
+def test_asleep_she_ignores_everything_but_wake_up():
+    handled = []
+    speaker = RecordingSpeaker()
+    c = Conversation(speaker, always_on=True, handler=lambda text, say=None: handled.append(text) or "done")
+    assert c.take("don't listen") is True and c.sleeping
+    assert c.take("what's the time") is True and handled == []
+    assert c.take("wake up") is True and not c.sleeping
+    assert "back" in speaker.said[-1]
+    assert c.take("quit Friday") is False
+
+
+# ── dictation ──────────────────────────────────────────────────────────
+
+
+def test_dictation_requests_are_recognised():
+    i = parse_rules("a friday make a notepad file on desktop and then dictate what i am saying")
+    assert (i.kind, i.action) == ("dictate", "notepad")
+    i = parse_rules("Okay, now start writing that my name is Aditya Khabia")
+    assert (i.kind, i.title) == ("dictate", "my name is Aditya Khabia")
+    assert parse_rules("write what i say").kind == "dictate"
+
+
+def test_spoken_punctuation_and_stop():
+    assert dictation.spoken_to_text("hello comma how are you question mark new line bye full stop") == \
+        "hello, how are you?\nbye."
+    assert dictation.join_phrase("x", "next") == " next" and dictation.join_phrase("\n", "a") == "a"
+    for phrase in ("stop dictation", "Stop.", "Friday stop", "that's it", "done"):
+        assert dictation.is_stop(phrase), phrase
+    assert not dictation.is_stop("stop the car at the corner")
+
+
+def test_session_types_and_measures(monkeypatch):
+    typed = []
+    monkeypatch.setattr(dictation, "type_text", typed.append)
+    monkeypatch.setattr(dictation, "focus", lambda hwnd: True)
+    s = dictation.Session(dictation.Request(notepad=False, initial="Dear team"))
+    monkeypatch.setattr(dictation, "_user32", type("U", (), {"GetForegroundWindow": staticmethod(lambda: 0)}),
+                        raising=False)
+    s.start()
+    s.write("thanks for coming full stop", heard_at=0.0)
+    assert typed == ["Dear team", " thanks for coming."]
+    assert "5 words" in s.finish()
+
+
+# ── Chrome profiles ────────────────────────────────────────────────────
+
+
+def test_chrome_profile_requests():
+    assert parse_rules("Open Valorant Profile on Chrome").title == "Valorant"
+    assert parse_rules("Now select Valorant Profile Friday").kind == "chrome_profile"
+    assert parse_rules("open chrome with my work profile").title == "work"
+    assert parse_rules("open chrome").kind == "open_app"
+
+
+def test_profile_matching():
+    profiles = {"Default": "ADITYA", "Profile 2": "WORK Aditya", "Profile 3": "Valorant", "Profile 4": "Black"}
+    assert actions.match_profile("Valorant", profiles) == "Profile 3"
+    assert actions.match_profile("my work profile", profiles) == "Profile 2"
+    assert actions.match_profile("valorent", profiles) == "Profile 3"
+    assert actions.match_profile("gaming", profiles) is None
+
+
+# ── songs ──────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("said,song,service", [
+    ("ok now search youtube on chrome and then play hua mai song bye", "hua mai", "youtube"),
+    ("play kesariya on spotify web", "kesariya", "spotify"),
+    ("can you play kesariya song", "kesariya", "youtube"),
+])
+def test_play_anywhere_in_the_sentence(said, song, service):
+    i = parse_rules(said)
+    assert (i.kind, i.title, i.action) == ("play", song, service)
+
+
+def test_media_keys_still_win():
+    assert parse_rules("play the next song").kind == "media"
+    assert parse_rules("pause the music").kind == "media"
+
+
+def test_spotify_plays_the_exact_track(monkeypatch):
+    from friday.assistant import extras
+
+    monkeypatch.setattr(actions, "spotify_track", lambda q: ("133L8gUatgtOGZUn5PH20C", "Hua Main"))
+    monkeypatch.setattr(extras, "spotify_app", lambda: False)
+    target, said = extras.play("hua main", "spotify")
+    assert target == "https://open.spotify.com/track/133L8gUatgtOGZUn5PH20C" and "Hua Main" in said
+
+
+# ── learning from mistakes ─────────────────────────────────────────────
+
+
+def test_failures_and_corrections_become_lessons(monkeypatch):
+    monkeypatch.setattr(ctx, "embed", lambda text: None)
+    lessons._reset_for_tests()
+    kept = lessons.observe("open valorant profile on chrome", "Sorry, I couldn't find an app called Valorant.")
+    assert kept and "failed" in kept[0]
+    kept = lessons.observe("no, I meant the Chrome profile called Valorant", "Opening Chrome.")
+    assert any("corrected me" in k for k in kept)
+    assert lessons.lessons_for("open valorant profile on chrome")
+    assert "Lessons from your own past mistakes" in ctx.build("open valorant profile on chrome")
+
+
+def test_session_summary_is_kept(monkeypatch):
+    monkeypatch.setattr(ctx, "embed", lambda text: None)
+    lessons._reset_for_tests()
+    lessons.observe("play hua main", "Playing Hua Main on YouTube.")
+    lessons.observe("open notepad", "Opening Notepad.")
+    summary = lessons.summarise_session(llm=lambda prompt: "The boss played a song and opened Notepad.")
+    assert "Notepad" in summary
+    assert any("played a song" in m.text for m in ctx.all_memories("session"))
+    assert lessons.summarise_session(llm=lambda p: "x") == ""  # nothing new since

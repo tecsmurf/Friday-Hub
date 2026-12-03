@@ -24,7 +24,7 @@ from friday.assistant.timeparse import (
 
 log = logging.getLogger(__name__)
 
-KINDS = ("todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
+KINDS = ("dictate", "chrome_profile", "todo", "remind", "schedule", "agenda", "automate", "list_todos", "research", "web_search", "web_open",
          "screenshot", "web_task", "routine", "agent_task", "briefing", "cancel", "done", "free", "clock", "chat", "ticket", "open_app", "system", "call",
          "weather", "news", "note_add", "note_find", "note_forget", "timer", "alarm", "media", "play", "message", "clipboard",
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
@@ -315,6 +315,29 @@ _BUILD_RE = re.compile(
     r"((?:(?:full|complete|whole|fully working|production[- ]?(?:level|ready|grade)|real|proper|working)[\s,]+)+"
     r"(?:\w+\s+){0,3}?(?:software|app|application|website|web app|program|system|tool|platform|game)\b.*)$", re.I)
 _VAGUE_TOPIC_RE = re.compile(r"^(?:that|it|this|from that|from it|that topic|about it|about that|more)?$", re.I)
+
+
+def _direct_action(raw: str) -> Intent | None:
+    """Dictation, Chrome profiles and songs: exact, quick, never guessed by the LLM."""
+    from friday.assistant import actions
+
+    for pattern, _action in _MEDIA_RES:
+        if pattern.match(raw):
+            return None
+    # "create a shortcut called work mode: ..., play lofi" or "every morning play ..." belong elsewhere.
+    if re.match(r"(?i)^(?:create|make|add|set ?up|save|new)\s+(?:a\s+|an\s+)?(?:new\s+)?(?:shortcut|routine|"
+                r"automation|command)\b", raw) or re.search(r"(?i)\b(?:every|each|daily|weekdays?|remind)\b", raw):
+        return None
+    d = actions.parse_dictation(raw)
+    if d:
+        return Intent("dictate", title=d["initial"], action="notepad" if d["notepad"] else "window")
+    profile = actions.parse_chrome_profile(raw)
+    if profile:
+        return Intent("chrome_profile", title=profile)
+    played = actions.parse_play(raw)
+    if played:
+        return Intent("play", title=played[0], action=played[1])
+    return None
 
 
 def _learn_or_build(raw: str) -> Intent | None:
@@ -616,7 +639,7 @@ def parse_rules(text: str, now: datetime | None = None) -> Intent | None:
     """Deterministic parsing for clear phrasings. None when unsure."""
     raw = " ".join(text.split())
     lowered = raw.lower()
-    learned = _learn_or_build(raw)
+    learned = _direct_action(raw) or _learn_or_build(raw)
     if learned:
         return learned
 

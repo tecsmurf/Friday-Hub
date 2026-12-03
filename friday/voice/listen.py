@@ -267,6 +267,15 @@ class Transcriber:
         hindi = probs.get("hi", 0.0) + probs.get("ur", 0.0)
         return "hi" if hindi > probs.get("en", 0.0) else "en"
 
+    def transcribe_fast(self, audio: np.ndarray) -> str:
+        """English only, greedy decoding: the quickest transcription, for dictation."""
+        model = self.load()
+        segments, _info = model.transcribe(audio, language="en", beam_size=1, best_of=1, temperature=0.0,
+                                           condition_on_previous_text=False, vad_filter=False,
+                                           without_timestamps=True)
+        text = " ".join(s.text.strip() for s in segments).strip()
+        return "" if is_phantom(text) else text
+
     def transcribe(self, audio: np.ndarray) -> str:
         """What was said, in English.
 

@@ -366,6 +366,17 @@ def do_chat(text: str):
 # ── Your computer: apps, system controls, coding in a project ───────────
 
 
+def do_dictate(intent) -> None:
+    """Voice only: the hands-free loop picks the request up and types what is said."""
+    if not _speaking():
+        console.print(Text("  Dictation works by voice: say \"Friday, open Notepad and write what I say\"."))
+        return
+    from friday.voice import dictation
+
+    dictation.request(notepad=intent.action != "window", initial=intent.title or "")
+    console.print(Text("  Okay."))
+
+
 def do_open_app(name: str):
     from friday.desktop import DesktopError, _launch, find_files, open_thing
 
@@ -503,7 +514,9 @@ def do_everyday(intent):
 
             service = intent.action or str((_cfg_assistant().get("music_service") or "youtube")).lower()
             target, said = extras.play(intent.title, service)
-            _launch(target)
+            from friday.assistant.actions import open_music
+
+            open_music(target, _launch)
             _ok(said)
     except extras.ExtrasError as exc:
         _fail(str(exc))
@@ -909,6 +922,12 @@ def run_intent(intent, text: str) -> None:
         do_updates()
     elif intent.kind == "learn":
         do_learn(intent.title)
+    elif intent.kind == "dictate":
+        do_dictate(intent)
+    elif intent.kind == "chrome_profile":
+        from friday.assistant.actions import open_chrome_profile
+
+        console.print(Text(f"  {open_chrome_profile(intent.title)}"))
     elif intent.kind == "build_app":
         from friday.agents.builder import start_build
 

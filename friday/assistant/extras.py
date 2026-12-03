@@ -289,12 +289,17 @@ def play(query: str, service: str = "youtube") -> tuple[str, str]:
     from urllib.parse import quote
 
     if service == "spotify":
+        from friday.assistant.actions import spotify_track
+
+        track = spotify_track(query)
+        if track and spotify_app():
+            return f"spotify:track:{track[0]}", f"Playing {track[1]} on Spotify."
+        if track:
+            return f"https://open.spotify.com/track/{track[0]}", f"Playing {track[1]} on Spotify web."
         if spotify_app():
-            # spotify:search: opens the results; Enter-free autoplay needs the app's own "play" URI.
             return f"spotify:search:{quote_plus(query)}", f"Opening {query} in Spotify."
         return (f"https://open.spotify.com/search/{quote(query)}",
-                f"The Spotify app isn't installed, so I opened {query} on Spotify's website. "
-                "Press play there, or say \"play it on YouTube\".")
+                f"I couldn't find {query} on Spotify, so I opened Spotify's search for it.")
     found = youtube_first_video(query)
     if found:
         title = found[1] if found[1].isascii() and len(found[1]) <= 80 else query  # titles can come in Hindi

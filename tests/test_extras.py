@@ -146,8 +146,11 @@ def test_handlers(tmp_path, monkeypatch):
 
 
 def test_play_on_spotify_without_the_app(monkeypatch):
+    from friday.assistant import actions
+
+    monkeypatch.setattr(actions, "spotify_track", lambda q: None)  # no track found online
     monkeypatch.setattr(extras, "spotify_app", lambda: False)
     target, said = extras.play("blinding lights", "spotify")
-    assert target == "https://open.spotify.com/search/blinding%20lights" and "isn't installed" in said
+    assert target == "https://open.spotify.com/search/blinding%20lights" and "Spotify's search" in said
     monkeypatch.setattr(extras, "spotify_app", lambda: True)
     assert extras.play("blinding lights", "spotify")[0] == "spotify:search:blinding+lights"
