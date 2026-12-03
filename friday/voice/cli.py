@@ -255,6 +255,11 @@ def status_cmd():
                   f"model {escape(str(cfg.get('stt_model', 'base.en')))}")
     console.print(f"  [cyan]Microphone support:[/] sounddevice {have('sounddevice')}")
     console.print(f"  [cyan]Wake word:[/] {escape(_wake_word())}")
+    from friday.voice.winaudio import mic_muted
+
+    muted = mic_muted()
+    if muted is not None:
+        console.print(f"  [cyan]Windows microphone:[/] {'[red]MUTED[/]' if muted else '[green]on[/]'}")
     mics = Microphone.devices()
     if mics:
         console.print("  [cyan]Microphones:[/]")
@@ -280,6 +285,10 @@ def setup_cmd(
             transcriber.load()
         _ok(f"Speech model {transcriber.model_name} is ready (works offline from now on).")
 
+        from friday.voice.winaudio import MUTED_WARNING, mic_muted
+
+        if mic_muted():
+            show_info(MUTED_WARNING)
         mic = Microphone()
         with mic:
             noise = calibrate(mic.blocks())
@@ -302,6 +311,14 @@ def setup_cmd(
     except VoiceUnavailable as exc:
         _fail(str(exc))
 
+    try:  # natural English and Hindi voices (free, local, ~60 MB each)
+        from friday.voice.speech import PiperSpeaker
+
+        with console.status("[bright_blue]Downloading Friday's English and Hindi voices...[/]"):
+            PiperSpeaker(download=True)
+        _ok("Friday's voices are ready (English and Hindi).")
+    except Exception as exc:
+        show_info(f"Natural voices unavailable ({exc}); using the system voice.")
     speaker = get_speaker()
     if speaker.name == "none":
         show_info("No speech engine found, so Friday will reply in text only.")

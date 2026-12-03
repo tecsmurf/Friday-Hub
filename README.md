@@ -87,6 +87,20 @@ After that Friday runs in the background every time you log in. Just say **"Frid
 | "Friday, in my website project, fix the header" | runs a coding agent inside that project folder |
 | (phone rings) "Call from Mom" → "Friday, take a message" | answers through Phone Link with a local AI receptionist and tells you the message |
 | "Friday, fix the failing tests in my project" | hands it to a coding agent (Claude Code, Codex, OpenClaw) |
+| "Hello Friday, what are the updates of today?" | reads your Gmail (read-only), says what's new and which follow-ups you owe, then what's left today (`friday gmail connect` once) |
+| "Friday, आज मौसम कैसा है?" / Hinglish | understands Hindi and Hinglish (`voice.language: auto`) and answers in Hindi with a female Hindi voice |
+| "Friday, what's the latest on ISRO?" | the brain searches the web for fresh facts and remembers what it found |
+| "Friday, my sister is Riya" / "that's wrong, it's 4 pm" | a shared memory of facts, preferences, web findings and corrections (`friday brain memories`) |
+
+**Two models, one memory.** English goes to Qwen3 4B; Hindi goes to Gemma 3 4B, and hard Hindi
+questions are translated to English, solved by Qwen and translated back. Both read the same local
+context (recent conversation, what Friday knows about you, earlier web findings, today's agenda) from
+`data/context.db`, searched by meaning with `nomic-embed-text`. `friday brain ask|memories|forget|status`.
+
+**The orb.** `friday start` shows a glowing orb (`ui.orb`) that ripples with Friday's voice, follows
+yours while listening and spins while thinking. `friday orb --demo` previews it.
+
+**Voices.** Free local Piper voices: `en_US-amy-medium` and `hi_IN-priyamvada-medium` (`voice.piper`).
 
 Payments always stay with you: Friday's browser refuses to type card, UPI, bank, PIN or OTP
 details, and every "book", "confirm" or form submission waits for your yes. Put your traveller

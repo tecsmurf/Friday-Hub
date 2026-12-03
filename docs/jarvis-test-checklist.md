@@ -88,3 +88,15 @@ Calls (optional, needs the audio setup in `friday calls setup`):
 - [ ] "Friday, set brightness to 40", "turn on dark mode", "show desktop", "start a stopwatch" then "stop the stopwatch"
 - [ ] "Friday, log my workout", then "what is my workout streak?" and "how are my habits?"
 - [ ] "Friday, read me the article on bbc.com", and with a web page open, "Friday, summarize this page"
+
+## 6. Built on the laptop (3 Dec)
+Everything lives in `C:\Users\adity\Friday-Hub`; run commands as `.\.venv\Scripts\python.exe -m friday ...`.
+- [ ] Unmute the mic (Windows had it muted). `friday start` says so out loud if it's muted
+- [ ] `friday orb --demo`: the orb cycles idle, listening, thinking, speaking. `friday start` opens it automatically (`ui.orb`)
+- [ ] `friday orb --say "नमस्ते आदित्य"`: Friday speaks Hindi (Priyamvada voice) and the ring moves with her voice
+- [ ] "Friday, भारत की राजधानी क्या है?": a Hindi answer (Gemma 3 4B)
+- [ ] "Friday, मुझे समझाओ कि बारिश कैसे होती है": translated, solved by Qwen3 4B, answered in Hindi
+- [ ] "Friday, what's the latest news about ISRO?": searches the web and answers from it (`friday brain ask ...` shows the sources)
+- [ ] "Friday, my sister is Riya", then "what do you remember about my sister?", then "forget my sister"
+- [ ] After a wrong answer: "Friday, that's wrong, it's ...": the correction is used next time (`friday brain memories`)
+- [ ] `friday gmail connect` once (enable the Gmail API in the same Google Cloud project as Calendar), then "Hello Friday, what are the updates of today?"
