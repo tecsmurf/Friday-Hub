@@ -266,6 +266,10 @@ from friday.agents.cli import register as _register_team  # noqa: E402
 
 _register_team(app)
 
+from friday.screen.cli import register as _register_screen  # noqa: E402
+
+_register_screen(app)
+
 
 def main():
     app()

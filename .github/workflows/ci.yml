@@ -26,7 +26,7 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y espeak-ng libportaudio2
       - name: Install
-        run: python -m pip install -e ".[dev,voice]"
+        run: python -m pip install -e ".[dev,voice,screen]"
       - name: Install Chromium for Playwright (Linux)
         if: runner.os == 'Linux'
         run: python -m playwright install --with-deps chromium
@@ -40,6 +40,8 @@ jobs:
           FRIDAY_REQUIRE_BROWSER: "1"  # browser tests must run, not skip
           # Real speech round trip (OS voice -> Whisper -> intent) on one Python per OS.
           FRIDAY_VOICE_E2E: ${{ matrix.python-version == '3.13' && '1' || '' }}
+          # Real screen control (UI Automation, typing into Notepad) on the Windows desktop.
+          FRIDAY_SCREEN_E2E: ${{ runner.os == 'Windows' && '1' || '' }}
         run: pytest -q
       - name: CLI smoke test
         run: |
@@ -55,6 +57,10 @@ jobs:
           friday setup --help
           friday autostart --help
           friday autostart status
+          friday screen --help
+          friday screen status
+          friday screen notes
+          friday mcp --help
 
   package:
     runs-on: ubuntu-latest

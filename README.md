@@ -69,6 +69,7 @@ It has three layers:
 | **Messages** | read and summarize unread Gmail (read-only) · WhatsApp Web and Gmail drafts that send only after your yes |
 | **Memory** | "my sister is Riya" · "that's wrong, it's 4 pm" · "where did I park my car?" |
 | **Vision** | "what's on my screen?" / "explain this error" using a local vision model |
+| **Use your apps** | "in Notepad, type hello and save it" · "click the Save button" · "scroll down" / "next tab" / "again" with no AI call · "show me how to change the font size" draws arrows on your screen · Esc twice stops her ([Screen control](docs/SCREEN.md)) |
 | **Coding** | "in my website project, fix the header" runs a coding agent inside that folder · "make a full app for X" builds it in `~/FridayProjects` |
 | **Phone calls** | announces callers, or takes a message as an AI receptionist, through Windows Phone Link |
 
@@ -243,7 +244,7 @@ The daemon **claims** an automation by moving its `next_run` forward before runn
 | Brain | `qwen3:4b-instruct-2507-q4_K_M` | `qwen/qwen-2.5-72b-instruct` | Answers, intent classification, agents, routing |
 | Fast | same as brain (one model in GPU memory) | `qwen/qwen-2.5-coder-32b-instruct` | Quick evaluations |
 | Hindi | `gemma3:4b` | `google/gemma-3-27b-it` | Hindi/Hinglish answers and translation |
-| Vision | `qwen2.5vl:3b` | — | "What's on my screen?" |
+| Vision | `qwen2.5vl:3b` | — | "What's on my screen?" and screen control (`qwen2.5vl:7b` clicks more accurately) |
 | Embeddings | `nomic-embed-text` | — | Searching `context.db` by meaning |
 | Speech-to-text | faster-whisper `small` (multilingual) | — | Offline transcription, GPU when available |
 | Text-to-speech | Piper `en_US-amy-medium` / `hi_IN-priyamvada-medium` | — | Free local neural voices |
@@ -260,6 +261,7 @@ Hard Hindi questions (explain, compare, plan, maths, code) are translated to Eng
 | **No payment data** | The browser refuses to type card, UPI, bank, PIN or OTP details. Ticket bookings stop at the payment page and you pay yourself. |
 | **Messages** | WhatsApp and email are read back to you and sent only after your yes. Gmail access is read-only. |
 | **Destructive PC actions** | Shutdown, restart, emptying the recycle bin and cancelling appointments all ask first. |
+| **Screen control** | Never types into password, card or OTP fields or runs dangerous shell text. Send, Pay, Delete, Enter in chat apps and Alt+F4 ask first. Esc twice, or touching the mouse or keyboard, stops her at once. |
 | **Coding agents** | The local coding agent asks before each file write. The app builder asks before using your Claude plan. |
 | **Receptionist** | Only takes messages and says when you're free. It never books, pays, agrees to anything or shares other details. |
 | **Local by default** | Speech, memory, vision and the default models all run on your PC. Nothing is sent to the cloud unless you set `OPENROUTER_API_KEY`. |
@@ -287,7 +289,7 @@ cd Friday-Hub
 powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1
 ```
 
-The script makes a `.venv` and installs Friday with the `voice`, `browser` and `google` extras. It adds `friday` to your user PATH, then runs `friday setup`, which:
+The script makes a `.venv` and installs Friday with the `voice`, `browser`, `google` and `screen` extras. It adds `friday` to your user PATH, then runs `friday setup`, which:
 
 1. installs any missing optional features
 2. downloads Chromium for Playwright (falls back to Microsoft Edge)
@@ -305,7 +307,7 @@ git clone https://github.com/tecsmurf/Friday-Hub.git
 cd Friday-Hub
 python -m venv .venv
 source .venv/bin/activate                 # Windows: .venv\Scripts\activate
-pip install -e ".[voice,browser,google]"  # or just `pip install -e .` for the core
+pip install -e ".[voice,browser,google,screen]"  # or just `pip install -e .` for the core
 cp .env.example .env                      # Windows: copy .env.example .env
 friday setup
 ```
@@ -315,6 +317,7 @@ friday setup
 | `voice` | faster-whisper, sounddevice, pyttsx3, Piper TTS, pycaw (Windows volume) |
 | `browser` | Playwright |
 | `google` | Google Calendar and Gmail OAuth |
+| `screen` | Pillow and comtypes: clicking, typing and UI Automation in your apps |
 | `gpu` | CUDA libraries for faster Whisper on NVIDIA GPUs |
 | `dev` | pytest, ruff, Playwright, Google auth |
 
@@ -324,7 +327,7 @@ friday setup
 ollama pull qwen3:4b-instruct-2507-q4_K_M   # brain (or set OLLAMA_BRAIN_MODEL)
 ollama pull gemma3:4b                       # Hindi
 ollama pull nomic-embed-text                # memory search
-ollama pull qwen2.5vl:3b                    # optional: "what's on my screen?"
+ollama pull qwen2.5vl:3b                    # optional: "what's on my screen?" and screen control (7b is sharper)
 ```
 
 > `.env.example` sets `OLLAMA_BRAIN_MODEL=qwen3:4b`. After you copy it to `.env`, pull that tag too, or change the value.
@@ -375,6 +378,7 @@ npm i -g @anthropic-ai/claude-code                         # a coding agent for 
 | **Tasks** | `todo add / list / done / rm` · `remind add / list / rm` |
 | **Automations** | `automate add / list / pause / resume / rm / run` · `daemon run / install / uninstall` |
 | **Web** | `research` · `web open / shot / search / do / login / setup / status` · `web routine list / new / show / run / rm` |
+| **Screen** | `screen do / guide / run / look / status` · `screen notes add / remove` · `mcp` (lets Claude Code use your screen) |
 | **Brain** | `brain ask / memories / remember / forget / learn / status` |
 | **Agents** | `team list / run / pick` (local agents) · `run` (coding CLIs) · `status` · `doctor` · `history` · `memory` · `feedback` |
 | **Gmail** | `gmail connect / status / updates / disconnect` |
@@ -411,6 +415,7 @@ Friday reads `friday.yaml` from the first of these locations that exists:
 | `web` | Headless mode, browser channel, search provider (`duckduckgo` / `brave` / `searxng`), research sources, ticket sites |
 | `profile` · `contacts` | Your traveller details for bookings, and names to dial |
 | `desktop` | Your own app, folder and project names, and where to search for files |
+| `screen` | Screen control mode, vision model, capture size, overlay, stop-on-touch |
 | `voice` | Whisper model, language (`auto` = English + Hindi), wake word, follow-up window, TTS engine and Piper voices |
 | `calls` | `off` / `announce` / `receptionist` and the virtual audio devices |
 | `memory` · `health` · `learning` · `ui` | Agent memory limits, version lock, feedback loop, the orb |
@@ -452,6 +457,7 @@ Friday-Hub/
 │   ├── brain/          # hermes, smart, context, lessons, learn, planner
 │   ├── agents/         # local agent team + app builder
 │   ├── web/            # browser, search, extract, research, agent, routines, tickets, safety
+│   ├── screen/         # click/type in any app, UI Automation, screen agent, guide overlay, MCP server
 │   ├── voice/          # listen, speech, session, dictation, language, speaker_id, winaudio
 │   ├── calls/          # Phone Link + receptionist
 │   ├── router/ · adapters/ · models/ · memory/ · learning/ · health/ · context/
@@ -486,10 +492,11 @@ House rules: every LLM call goes through `friday.models.router`; coding-CLI adap
 | Document | What's inside |
 |---|---|
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | The complete guide: every phrase, browser, voice, calls, Google setup, troubleshooting |
+| [docs/SCREEN.md](docs/SCREEN.md) | Screen control: phrases, modes, safety, MCP and settings |
 | [docs/ENGINEERING_LOG.md](docs/ENGINEERING_LOG.md) | Design decisions and fixes over time |
 | [docs/jarvis-test-checklist.md](docs/jarvis-test-checklist.md) | Manual test checklist for the always-on assistant |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup and pull-request guidelines |
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Screen control is based on ideas from Freefall (MIT); see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

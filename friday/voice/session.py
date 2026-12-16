@@ -45,7 +45,7 @@ _REPEAT_RE = re.compile(r"^(?:repeat(?: that| it)?|say (?:that|it) again|what di
                         r"pardon(?: me)?|sorry\?? what)$", re.I)
 # How a command that failed (and printed why) ends.
 _STOPS = tuple({SystemExit, click.exceptions.Exit, click.exceptions.Abort, typer.Exit, typer.Abort})
-_SLOW_KINDS = ("research", "web_task", "routine", "agent_task", "ticket", "learn")
+_SLOW_KINDS = ("research", "web_task", "routine", "agent_task", "ticket", "learn", "screen_task")
 
 
 def wake_pattern(wake_word: str = "friday") -> re.Pattern:
@@ -389,6 +389,9 @@ class Conversation:
             worker.join(0.1)
             if self.interrupt.is_set():  # "Friday!" mid-task: leave it running in the background, unheard
                 flight.record("interrupted", text=command, seconds=time.monotonic() - started)
+                from friday.screen import agent as screen_agent
+
+                screen_agent.stop("you called me")  # but never keep driving the mouse while you talk to her
                 self._task += 1
                 levels.set_mode("listening", "Yes, boss?")
                 return True

@@ -30,7 +30,7 @@ KINDS = ("dictate", "chrome_profile", "open_search", "voice_lock", "todo", "remi
          "shortcut", "shortcut_add", "shortcut_delete", "plan_day", "find_file", "pc_status", "screen", "help",
          "remind_on_start", "list_reminders", "cancel_reminder", "next_event", "reschedule", "list_add", "list_show",
          "list_remove", "list_clear", "dial", "power", "close_app", "set_volume", "smalltalk", "quick", "occasion", "expense", "recap", "snooze", "stopwatch", "habit", "brain_feedback", "updates", "call_me",
-         "learn", "build_app")
+         "learn", "build_app", "screen_do", "screen_task", "screen_guide", "screen_note")
 AUTOMATE_ACTIONS = ("briefing", "notify", "agent_task", "research", "web_routine")
 
 
@@ -659,6 +659,12 @@ def parse_rules(text: str, now: datetime | None = None) -> Intent | None:
     if steps:
         return Intent("shortcut", title=shortcuts.norm(raw), extra={"steps": steps})
 
+    from friday.screen import phrases as screen_phrases
+
+    on_screen = screen_phrases.parse(raw)  # "scroll down", "in Notepad, type hello", "where is the bold button"
+    if on_screen:
+        return Intent(on_screen.kind, title=on_screen.title, extra=on_screen.extra)
+
     command = _assistant_command(raw, now)
     if command:
         return command
@@ -779,7 +785,7 @@ def _parse_todo(raw: str, now: datetime | None) -> Intent | None:
 
 _LLM_PROMPT = """You classify a user's request to a personal assistant called Friday.
 Respond with ONLY a JSON object:
-{{"kind": "<todo|remind|schedule|agenda|automate|list_todos|research|web_search|web_open|web_task|ticket|open_app|briefing|cancel|done|free|chat|agent_task>",
+{{"kind": "<todo|remind|schedule|agenda|automate|list_todos|research|web_search|web_open|web_task|ticket|open_app|screen_task|briefing|cancel|done|free|chat|agent_task>",
   "title": "<short title/what, no date words>",
   "when": "<the date/time words exactly as the user wrote them, or empty>",
   "duration": "<duration words like '45 minutes', or empty>",
@@ -797,7 +803,9 @@ fill in a form); briefing = summary of the user's day; cancel = cancel one of th
 appointments (title = which one); done = mark a to-do as finished (title = which one);
 free = find free time in the calendar; ticket = book travel or entertainment tickets (train,
 flight, bus, movie, concert, event); open_app = open an app, folder, file or website on this
-computer (title = its name); weather (title = place); news (title = topic or empty); note_add =
+computer (title = its name); screen_task = do something inside an app on this computer by clicking
+and typing, like a person at the keyboard (e.g. "make the title bold in Word", "turn on dark mode in
+this app"; title = the whole task); weather (title = place); news (title = topic or empty); note_add =
 remember a fact (title = the fact); note_find = recall a remembered fact (title = what about);
 timer; alarm; play = play music/video (title = what); message = send or check WhatsApp or email
 (title = recipient); chat = a question or conversation Friday can answer
@@ -845,7 +853,7 @@ async def parse_with_llm(text: str, now: datetime | None = None) -> Intent:
     extra = {"url": opt("url")} if opt("url") else {}
     if kind in ("web_open", "screenshot") and not extra:
         raise ValueError(f"{kind} without a url")
-    title = text if kind == "web_task" else (opt("title") or text)
+    title = text if kind in ("web_task", "screen_task") else (opt("title") or text)
     return Intent(kind, title=title, when=when, duration=duration, location=opt("location"),
                   repeat=opt("repeat"), action=action, source="llm", extra=extra)
 
@@ -858,6 +866,9 @@ _KIND_CLUES = {
     "note_find": r"\b(?:remember|note|notes|told you|where did i)\b",
     "note_forget": r"\b(?:forget|delete|remove)\b",
     "web_search": r"\b(?:search|google|look up|links|results|websites?)\b",
+    # Mouse and keyboard control only when the request is clearly about an app or the screen.
+    "screen_task": r"\b(?:click|press|type|button|screen|window|app|tab|menu|field|scroll|select|bold|font|word|excel|"
+                   r"powerpoint|notepad|paint|settings|explorer|chrome|edge|toolbar|ribbon|cell|column|row)\b",
 }
 _FILE_RE = re.compile(r"\b(?:notepad|text file|word file|document|\.txt|file on (?:my |the )?desktop)\b", re.I)
 
