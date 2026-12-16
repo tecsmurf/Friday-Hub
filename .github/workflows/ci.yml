@@ -42,7 +42,7 @@ jobs:
           FRIDAY_VOICE_E2E: ${{ matrix.python-version == '3.13' && '1' || '' }}
           # Real screen control (UI Automation, typing into Notepad) on the Windows desktop.
           FRIDAY_SCREEN_E2E: ${{ runner.os == 'Windows' && '1' || '' }}
-        run: pytest -q
+        run: pytest -q -rs  # -rs lists why each skipped test skipped
       - name: CLI smoke test
         run: |
           friday --help
