@@ -36,9 +36,9 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 }
 $venvPy = Join-Path $repo ".venv\Scripts\python.exe"
 
-Write-Host "Installing Friday with voice, browser and Google Calendar support (a few minutes the first time)..."
+Write-Host "Installing Friday with voice, browser, screen control and Google Calendar support (a few minutes the first time)..."
 & $venvPy -m pip install --upgrade pip --quiet
-& $venvPy -m pip install -e ".[voice,browser,google]" --quiet
+& $venvPy -m pip install -e ".[voice,browser,google,screen]" --quiet
 if ($LASTEXITCODE -ne 0) { Write-Host "pip install failed; see the messages above." -ForegroundColor Red; exit 1 }
 
 # Put `friday` on PATH for new terminals (user PATH only, no admin needed).

@@ -170,6 +170,14 @@ def test_trailing_noise_from_whisper_is_dropped():
     assert parse_rules(clean_command("What time is it? //")).kind == "clock"
 
 
+def test_whisper_toto_is_a_todo():
+    from friday.voice.session import clean_command
+
+    assert clean_command("add a toto by milk.") == "add a todo by milk"
+    assert parse_rules(clean_command("add a toto by milk.")).kind == "todo"
+    assert clean_command("play Africa by Toto") == "play Africa by Toto"
+
+
 @pytest.mark.parametrize("said,verdict", [
     ("Yes.", True), ("yeah go ahead", True), ("Okay", True), ("No!", False), ("don't", False),
     ("never mind", False), ("hmm what", None), ("", None),

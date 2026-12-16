@@ -110,6 +110,17 @@ def friday_command(command: str) -> str:
     return _drop_cli_hints(printed)[:_OUT_LIMIT] or "Done."
 
 
+def screen_task(task: str) -> str:
+    """Do something inside an app on the screen (click, type, menus), with Friday's screen agent."""
+    from friday.screen import agent as screen_agent
+
+    try:
+        result = screen_agent.run_task(task)
+    except Exception as exc:
+        return f"Couldn't use the screen: {exc}"
+    return result.summary
+
+
 # "Add one with: friday todo add ..." / "Reminders pop up while `friday daemon run` ..." (CLI tips, not results)
 _HINT_RE = re.compile(r"(?i)[^\n.]*?\b(?:add one|try|run|use|start it|with|while)\b[^\n]*?`?friday [a-z][^\n]*")
 
@@ -304,6 +315,9 @@ TOOLS = {t.name: t for t in [
          "(ONLY when the user asked for exactly that): 'add a todo: <what>', 'remind me to <what> at <time>', "
          "'open <app>', 'set the volume to <n>'. Never add, change or delete anything the user didn't ask for.",
          {"command": ("string", "the command")}, friday_command),
+    Tool("screen_task", "Do something inside an app on the user's screen by clicking and typing, like a person "
+         "(e.g. 'in Notepad, type hello and save it', 'turn on bold in Word'). Asks the user before sending, "
+         "deleting or paying.", {"task": ("string", "the whole task, naming the app")}, screen_task),
     Tool("find_project", "Find the folder of one of the user's projects by name.", {"name": ("string", "project name")},
          find_project),
     Tool("list_files", "List files in a folder (recursively).", {"path": ("string", "folder path")}, list_files),
@@ -353,8 +367,9 @@ AGENTS = {a.name: a for a in [
           "You are Friday's desktop agent. You can't see the PC yourself, so ALWAYS call friday_command first: "
           "'computer status' tells battery, storage, CPU and memory; 'open X', 'close X', 'set the volume to N', "
           "'take a screenshot', 'find my X file'. To make a file (notepad/text/letter), write the text yourself and "
-          "call create_file. One command per call, then answer from what it returned.",
-          ["friday_command", "create_file"],
+          "call create_file. To do something inside an app (click a button, use a menu, type into a window), call "
+          "screen_task with the whole task. One command per call, then answer from what it returned.",
+          ["friday_command", "create_file", "screen_task"],
           r"open|close|launch|volume|brightness|screen|screenshot|lock|shut ?down|restart|play|pause|music|app|"
           r"window|desktop|folder|downloads|notepad|text file|document|save|wifi|bluetooth|battery|"
           r"storage|disk|cpu|ram|laptop|pc|computer"),

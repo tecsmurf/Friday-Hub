@@ -956,6 +956,10 @@ def run_intent(intent, text: str) -> None:
         from friday.assistant.actions import open_chrome_profile
 
         console.print(Text(f"  {open_chrome_profile(intent.title)}"))
+    elif intent.kind in ("screen_do", "screen_task", "screen_guide", "screen_note"):
+        from friday.screen.cli import run_screen_intent
+
+        run_screen_intent(intent, text)
     elif intent.kind == "build_app":
         from friday.agents.builder import start_build
 

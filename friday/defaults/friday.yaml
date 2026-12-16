@@ -112,6 +112,20 @@ assistant:
     enabled: true                # sync once `friday calendar connect` has been run
     calendar_id: primary         # or a specific calendar's ID
 
+screen:                          # Friday clicks and types in your apps: "Friday, in Notepad type hello and save it"
+  mode: drive                    # drive = real mouse and keyboard | background = buttons and fields by name only
+                                 # (your pointer never moves) | dry-run = show what she'd do | guide = point, never click
+  model: ""                      # "" = models.vision (local Ollama, screenshots stay on this PC). A sharper local one:
+                                 # "ollama:qwen2.5vl:7b". Cloud (sends screenshots): "openrouter:google/gemini-2.5-flash"
+  base_url: ""                   # for "openai-compatible:<model>" (LM Studio, vLLM): e.g. http://localhost:1234/v1
+  max_turns: 15                  # most looks at the screen for one task
+  capture: monitor               # monitor | window (only the app's own window is sent to the model)
+  max_width: 1288                # screenshot width the model sees
+  coordinates: pixels            # pixels | 1000 (for models that answer on a 0-1000 grid)
+  elements: true                 # list the window's buttons and fields (UI Automation) so the model can say "press #3"
+  overlay: true                  # pink ring where she's about to click; Guide mode drawings
+  stop_when_you_touch: true      # moving the mouse or typing stops her (Esc twice always does)
+
 web:
   headless: true                 # false = watch Friday work in a visible window
   browser_channel: ""            # "" = Playwright's Chromium, falling back to Edge (Windows) / Chrome

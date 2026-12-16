@@ -45,7 +45,7 @@ _REPEAT_RE = re.compile(r"^(?:repeat(?: that| it)?|say (?:that|it) again|what di
                         r"pardon(?: me)?|sorry\?? what)$", re.I)
 # How a command that failed (and printed why) ends.
 _STOPS = tuple({SystemExit, click.exceptions.Exit, click.exceptions.Abort, typer.Exit, typer.Abort})
-_SLOW_KINDS = ("research", "web_task", "routine", "agent_task", "ticket", "learn")
+_SLOW_KINDS = ("research", "web_task", "routine", "agent_task", "ticket", "learn", "screen_task")
 
 
 def wake_pattern(wake_word: str = "friday") -> re.Pattern:
@@ -101,6 +101,8 @@ def clean_command(text: str) -> str:
     text = re.sub(r"\s+", " ", text).strip()
     # Whisper writes "6 p.m." / "6 P.M."; the time parser wants "6pm".
     text = re.sub(r"(\d)\s*([ap])\.?\s?m\b\.?", lambda m: f"{m.group(1)}{m.group(2).lower()}m", text, flags=re.I)
+    # Whisper hears "todo" as "toto" ("add a toto buy milk"). Toto the band has no article.
+    text = re.sub(r"\b(a|my|the|new)\s+toto(s?)\b", r"\1 todo\2", text, flags=re.I)
     text = text.strip(" ,;:-")
     # Devanagari vowel signs aren't \w, so keep that block too (else "हाँ" loses its ending).
     text = re.sub(r"[^\wऀ-ॣ०-ॿ)'\"]+$", "", text).strip()  # end punctuation and stray symbols ("is it? //")
@@ -389,6 +391,9 @@ class Conversation:
             worker.join(0.1)
             if self.interrupt.is_set():  # "Friday!" mid-task: leave it running in the background, unheard
                 flight.record("interrupted", text=command, seconds=time.monotonic() - started)
+                from friday.screen import agent as screen_agent
+
+                screen_agent.stop("you called me")  # but never keep driving the mouse while you talk to her
                 self._task += 1
                 levels.set_mode("listening", "Yes, boss?")
                 return True
